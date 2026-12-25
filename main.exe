@@ -1,0 +1,1245 @@
+-- Silent Aim rewrite, offline review build.
+-- Default OFF; no live validation or anti-cheat compatibility claim.
+-- HOME: menu. DEL: unload. Existing ESP/menu retained.
+-- Own-shot detection is heuristic and requires caller verification.
+-- AimPrediction defaults OFF: Cast has custom drag/turning.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local Unloaded = false
+local MenuOpen = true
+local Dragging = false
+local DraggingSlider = nil
+local DragOffset = Vector2.new(0, 0)
+local MenuPos = Vector2.new(120, 120)
+local MenuWidth = 270
+local HeaderHeight = 28
+local TabHeight = 24
+local RowHeight = 26
+local FooterHeight = 22
+local ActiveTab = "Aim"
+
+local State = {
+    ESP = true,
+    Boxes = true,
+    Names = true,
+    Distance = true,
+    HealthBar = true,
+    TeamCheck = true,
+
+    SilentAim = false,
+    AimPrediction = false,
+    AimVisCheck = true,
+    AimTeamCheck = true,
+    ShowFov = true,
+    AimHead = true,
+    FovRadius = 140,
+    NoSpread = false,
+    NoRecoil = false,
+
+    WorldESP = false,
+    WorldFPV = true,
+    WorldShahed = true,
+    WorldVehicles = false,
+    WorldDistance = true,
+}
+
+local Tabs = { "ESP", "Aim", "World" }
+
+local TabItems = {
+    ESP = {
+        { Type = "Toggle", Key = "ESP", Label = "ESP Enabled" },
+        { Type = "Toggle", Key = "Boxes", Label = "2D Boxes" },
+        { Type = "Toggle", Key = "Names", Label = "Player Names" },
+        { Type = "Toggle", Key = "Distance", Label = "Distance" },
+        { Type = "Toggle", Key = "HealthBar", Label = "Health Bar" },
+        { Type = "Toggle", Key = "TeamCheck", Label = "Team Check" },
+    },
+    Aim = {
+        { Type = "Toggle", Key = "SilentAim", Label = "Silent Aim" },
+        { Type = "Toggle", Key = "AimVisCheck", Label = "Visible Check" },
+        { Type = "Toggle", Key = "AimTeamCheck", Label = "Team Check" },
+        { Type = "Toggle", Key = "ShowFov", Label = "Show FOV Circle" },
+        { Type = "Toggle", Key = "AimHead", Label = "Target Head (Off=Torso)" },
+        { Type = "Toggle", Key = "NoSpread", Label = "No Spread" },
+        { Type = "Toggle", Key = "NoRecoil", Label = "No Recoil" },
+        { Type = "Slider", Key = "FovRadius", Label = "FOV Radius", Min = 30, Max = 500 },
+    },
+    World = {
+        { Type = "Toggle", Key = "WorldESP", Label = "World ESP" },
+        { Type = "Toggle", Key = "WorldFPV", Label = "FPV / Drones" },
+        { Type = "Toggle", Key = "WorldShahed", Label = "Shahed / Missiles" },
+        { Type = "Toggle", Key = "WorldVehicles", Label = "Vehicles" },
+        { Type = "Toggle", Key = "WorldDistance", Label = "World Distance" },
+    },
+}
+
+local MaxRows = 8
+local TotalHeight = HeaderHeight + TabHeight + (MaxRows * RowHeight) + 14 + FooterHeight
+
+local Connections = {}
+local MenuDrawings = {}
+local EspCache = {}
+local WorldCache = {}
+local WorldTargets = {}
+local GunBackups = {}
+local LastWorldScan = 0
+
+local function NewDrawing(kind, props)
+    local obj = Drawing.new(kind)
+    for k, v in pairs(props) do
+        obj[k] = v
+    end
+    return obj
+end
+
+local function SafeRemove(obj)
+    if obj then
+        pcall(function()
+            obj:Remove()
+        end)
+    end
+end
+
+local FovCircle = NewDrawing("Circle", {
+    Filled = false,
+    Thickness = 1,
+    NumSides = 64,
+    Color = Color3.fromRGB(95, 175, 255),
+    Transparency = 0.85,
+    Radius = State.FovRadius,
+    ZIndex = 5,
+    Visible = false,
+})
+
+local Bg = NewDrawing("Square", {
+    Filled = true,
+    Color = Color3.fromRGB(18, 20, 26),
+    Transparency = 0.92,
+    Size = Vector2.new(MenuWidth, TotalHeight),
+    Position = MenuPos,
+    ZIndex = 10,
+    Visible = MenuOpen,
+})
+
+local Border = NewDrawing("Square", {
+    Filled = false,
+    Thickness = 1,
+    Color = Color3.fromRGB(58, 66, 84),
+    Transparency = 1,
+    Size = Vector2.new(MenuWidth, TotalHeight),
+    Position = MenuPos,
+    ZIndex = 11,
+    Visible = MenuOpen,
+})
+
+local HeaderBg = NewDrawing("Square", {
+    Filled = true,
+    Color = Color3.fromRGB(26, 30, 40),
+    Transparency = 1,
+    Size = Vector2.new(MenuWidth, HeaderHeight),
+    Position = MenuPos,
+    ZIndex = 11,
+    Visible = MenuOpen,
+})
+
+local AccentLine = NewDrawing("Line", {
+    Thickness = 2,
+    Color = Color3.fromRGB(95, 175, 255),
+    Transparency = 1,
+    ZIndex = 12,
+    Visible = MenuOpen,
+})
+
+local TitleText = NewDrawing("Text", {
+    Text = "MENU",
+    Size = 15,
+    Font = 2,
+    Color = Color3.fromRGB(235, 240, 248),
+    Outline = true,
+    OutlineColor = Color3.fromRGB(0, 0, 0),
+    ZIndex = 12,
+    Visible = MenuOpen,
+})
+
+local FooterText = NewDrawing("Text", {
+    Text = "[HOME] Menu    [DEL] Unload",
+    Size = 13,
+    Font = 2,
+    Color = Color3.fromRGB(145, 154, 172),
+    Outline = true,
+    OutlineColor = Color3.fromRGB(0, 0, 0),
+    ZIndex = 12,
+    Visible = MenuOpen,
+})
+
+table.insert(MenuDrawings, FovCircle)
+table.insert(MenuDrawings, Bg)
+table.insert(MenuDrawings, Border)
+table.insert(MenuDrawings, HeaderBg)
+table.insert(MenuDrawings, AccentLine)
+table.insert(MenuDrawings, TitleText)
+table.insert(MenuDrawings, FooterText)
+
+local TabButtons = {}
+local TabWidth = MenuWidth / #Tabs
+for i, tabName in ipairs(Tabs) do
+    local tBg = NewDrawing("Square", {
+        Filled = true,
+        Color = Color3.fromRGB(22, 25, 34),
+        Transparency = 1,
+        Size = Vector2.new(TabWidth, TabHeight),
+        ZIndex = 11,
+        Visible = MenuOpen,
+    })
+    local tLine = NewDrawing("Line", {
+        Thickness = 2,
+        Color = Color3.fromRGB(95, 175, 255),
+        Transparency = 1,
+        ZIndex = 12,
+        Visible = MenuOpen,
+    })
+    local tText = NewDrawing("Text", {
+        Text = tabName,
+        Size = 14,
+        Font = 2,
+        Center = true,
+        Color = Color3.fromRGB(220, 226, 236),
+        Outline = true,
+        OutlineColor = Color3.fromRGB(0, 0, 0),
+        ZIndex = 12,
+        Visible = MenuOpen,
+    })
+    TabButtons[i] = {
+        Name = tabName,
+        Bg = tBg,
+        Line = tLine,
+        Text = tText,
+    }
+    table.insert(MenuDrawings, tBg)
+    table.insert(MenuDrawings, tLine)
+    table.insert(MenuDrawings, tText)
+end
+
+local SliderTrackWidth = 115
+local SliderTrackHeight = 6
+
+local RowElements = {}
+for i = 1, MaxRows do
+    local box = NewDrawing("Square", {
+        Filled = true,
+        Color = Color3.fromRGB(95, 175, 255),
+        Transparency = 1,
+        Size = Vector2.new(14, 14),
+        ZIndex = 12,
+        Visible = false,
+    })
+    local boxBorder = NewDrawing("Square", {
+        Filled = false,
+        Thickness = 1,
+        Color = Color3.fromRGB(80, 90, 112),
+        Transparency = 1,
+        Size = Vector2.new(14, 14),
+        ZIndex = 13,
+        Visible = false,
+    })
+    local label = NewDrawing("Text", {
+        Text = "",
+        Size = 14,
+        Font = 2,
+        Color = Color3.fromRGB(220, 226, 236),
+        Outline = true,
+        OutlineColor = Color3.fromRGB(0, 0, 0),
+        ZIndex = 12,
+        Visible = false,
+    })
+    local valueText = NewDrawing("Text", {
+        Text = "",
+        Size = 13,
+        Font = 2,
+        Color = Color3.fromRGB(95, 175, 255),
+        Outline = true,
+        OutlineColor = Color3.fromRGB(0, 0, 0),
+        ZIndex = 12,
+        Visible = false,
+    })
+    local sliderTrack = NewDrawing("Square", {
+        Filled = true,
+        Color = Color3.fromRGB(32, 36, 48),
+        Transparency = 1,
+        Size = Vector2.new(SliderTrackWidth, SliderTrackHeight),
+        ZIndex = 12,
+        Visible = false,
+    })
+    local sliderFill = NewDrawing("Square", {
+        Filled = true,
+        Color = Color3.fromRGB(95, 175, 255),
+        Transparency = 1,
+        Size = Vector2.new(0, SliderTrackHeight),
+        ZIndex = 13,
+        Visible = false,
+    })
+    local sliderKnob = NewDrawing("Square", {
+        Filled = true,
+        Color = Color3.fromRGB(235, 240, 248),
+        Transparency = 1,
+        Size = Vector2.new(6, 12),
+        ZIndex = 14,
+        Visible = false,
+    })
+    RowElements[i] = {
+        Box = box,
+        BoxBorder = boxBorder,
+        Label = label,
+        ValueText = valueText,
+        SliderTrack = sliderTrack,
+        SliderFill = sliderFill,
+        SliderKnob = sliderKnob,
+    }
+    table.insert(MenuDrawings, box)
+    table.insert(MenuDrawings, boxBorder)
+    table.insert(MenuDrawings, label)
+    table.insert(MenuDrawings, valueText)
+    table.insert(MenuDrawings, sliderTrack)
+    table.insert(MenuDrawings, sliderFill)
+    table.insert(MenuDrawings, sliderKnob)
+end
+
+local function GetSliderBounds(rowIndex)
+    local startY = MenuPos.Y + HeaderHeight + TabHeight + 8
+    local y = startY + ((rowIndex - 1) * RowHeight)
+    local trackX = MenuPos.X + MenuWidth - SliderTrackWidth - 14
+    local trackY = y + 10
+    return trackX, trackY
+end
+
+local function UpdateMenuLayout()
+    Bg.Position = MenuPos
+    Bg.Visible = MenuOpen
+    Border.Position = MenuPos
+    Border.Visible = MenuOpen
+    HeaderBg.Position = MenuPos
+    HeaderBg.Visible = MenuOpen
+    AccentLine.From = Vector2.new(MenuPos.X, MenuPos.Y + HeaderHeight)
+    AccentLine.To = Vector2.new(MenuPos.X + MenuWidth, MenuPos.Y + HeaderHeight)
+    AccentLine.Visible = MenuOpen
+    TitleText.Position = Vector2.new(MenuPos.X + 10, MenuPos.Y + 6)
+    TitleText.Visible = MenuOpen
+    FooterText.Position = Vector2.new(MenuPos.X + 10, MenuPos.Y + TotalHeight - FooterHeight + 2)
+    FooterText.Visible = MenuOpen
+
+    local tabY = MenuPos.Y + HeaderHeight
+    for i, tb in ipairs(TabButtons) do
+        local tx = MenuPos.X + ((i - 1) * TabWidth)
+        local isActive = (tb.Name == ActiveTab)
+        tb.Bg.Position = Vector2.new(tx, tabY)
+        tb.Bg.Color = isActive and Color3.fromRGB(32, 38, 50) or Color3.fromRGB(20, 23, 30)
+        tb.Bg.Visible = MenuOpen
+        tb.Line.From = Vector2.new(tx, tabY + TabHeight)
+        tb.Line.To = Vector2.new(tx + TabWidth, tabY + TabHeight)
+        tb.Line.Color = isActive and Color3.fromRGB(95, 175, 255) or Color3.fromRGB(45, 52, 68)
+        tb.Line.Visible = MenuOpen
+        tb.Text.Position = Vector2.new(tx + (TabWidth * 0.5), tabY + 4)
+        tb.Text.Color = isActive and Color3.fromRGB(240, 244, 252) or Color3.fromRGB(135, 145, 165)
+        tb.Text.Visible = MenuOpen
+    end
+
+    local items = TabItems[ActiveTab] or {}
+    local startY = MenuPos.Y + HeaderHeight + TabHeight + 8
+    for i = 1, MaxRows do
+        local row = RowElements[i]
+        local item = items[i]
+        if not item or not MenuOpen then
+            row.Box.Visible = false
+            row.BoxBorder.Visible = false
+            row.Label.Visible = false
+            row.ValueText.Visible = false
+            row.SliderTrack.Visible = false
+            row.SliderFill.Visible = false
+            row.SliderKnob.Visible = false
+        else
+            local y = startY + ((i - 1) * RowHeight)
+            if item.Type == "Toggle" then
+                local enabled = State[item.Key]
+                row.Box.Position = Vector2.new(MenuPos.X + 12, y + 4)
+                row.Box.Color = enabled and Color3.fromRGB(95, 175, 255) or Color3.fromRGB(30, 34, 44)
+                row.Box.Visible = true
+                row.BoxBorder.Position = Vector2.new(MenuPos.X + 12, y + 4)
+                row.BoxBorder.Visible = true
+                row.Label.Text = item.Label
+                row.Label.Position = Vector2.new(MenuPos.X + 34, y + 3)
+                row.Label.Color = enabled and Color3.fromRGB(235, 240, 248) or Color3.fromRGB(145, 154, 172)
+                row.Label.Visible = true
+                row.ValueText.Visible = false
+                row.SliderTrack.Visible = false
+                row.SliderFill.Visible = false
+                row.SliderKnob.Visible = false
+            elseif item.Type == "Slider" then
+                row.Box.Visible = false
+                row.BoxBorder.Visible = false
+                local val = State[item.Key]
+                local alpha = math.clamp((val - item.Min) / (item.Max - item.Min), 0, 1)
+                local trackX, trackY = GetSliderBounds(i)
+                local fillW = math.floor(SliderTrackWidth * alpha)
+                row.Label.Text = item.Label
+                row.Label.Position = Vector2.new(MenuPos.X + 12, y + 4)
+                row.Label.Color = Color3.fromRGB(220, 226, 236)
+                row.Label.Visible = true
+                row.ValueText.Text = tostring(val)
+                row.ValueText.Position = Vector2.new(trackX - 32, y + 4)
+                row.ValueText.Visible = true
+                row.SliderTrack.Position = Vector2.new(trackX, trackY)
+                row.SliderTrack.Visible = true
+                row.SliderFill.Position = Vector2.new(trackX, trackY)
+                row.SliderFill.Size = Vector2.new(fillW, SliderTrackHeight)
+                row.SliderFill.Visible = true
+                row.SliderKnob.Position = Vector2.new(trackX + fillW - 3, trackY - 3)
+                row.SliderKnob.Visible = true
+            end
+        end
+    end
+end
+
+local function CreateEspEntry()
+    return {
+        BoxOutline = NewDrawing("Square", {
+            Filled = false,
+            Thickness = 3,
+            Color = Color3.fromRGB(0, 0, 0),
+            Transparency = 0.85,
+            ZIndex = 1,
+            Visible = false,
+        }),
+        Box = NewDrawing("Square", {
+            Filled = false,
+            Thickness = 1,
+            Color = Color3.fromRGB(255, 85, 85),
+            Transparency = 1,
+            ZIndex = 2,
+            Visible = false,
+        }),
+        Name = NewDrawing("Text", {
+            Size = 13,
+            Font = 2,
+            Center = true,
+            Color = Color3.fromRGB(245, 245, 245),
+            Outline = true,
+            OutlineColor = Color3.fromRGB(0, 0, 0),
+            ZIndex = 3,
+            Visible = false,
+        }),
+        Dist = NewDrawing("Text", {
+            Size = 12,
+            Font = 2,
+            Center = true,
+            Color = Color3.fromRGB(200, 210, 225),
+            Outline = true,
+            OutlineColor = Color3.fromRGB(0, 0, 0),
+            ZIndex = 3,
+            Visible = false,
+        }),
+        HealthBg = NewDrawing("Line", {
+            Thickness = 3,
+            Color = Color3.fromRGB(0, 0, 0),
+            Transparency = 0.85,
+            ZIndex = 2,
+            Visible = false,
+        }),
+        HealthBar = NewDrawing("Line", {
+            Thickness = 1.5,
+            Color = Color3.fromRGB(80, 235, 120),
+            Transparency = 1,
+            ZIndex = 3,
+            Visible = false,
+        }),
+    }
+end
+
+local function HideEspEntry(entry)
+    entry.BoxOutline.Visible = false
+    entry.Box.Visible = false
+    entry.Name.Visible = false
+    entry.Dist.Visible = false
+    entry.HealthBg.Visible = false
+    entry.HealthBar.Visible = false
+end
+
+local function RemoveEspEntry(player)
+    local entry = EspCache[player]
+    if entry then
+        SafeRemove(entry.BoxOutline)
+        SafeRemove(entry.Box)
+        SafeRemove(entry.Name)
+        SafeRemove(entry.Dist)
+        SafeRemove(entry.HealthBg)
+        SafeRemove(entry.HealthBar)
+        EspCache[player] = nil
+    end
+end
+
+local function CreateWorldEntry()
+    return {
+        Label = NewDrawing("Text", {
+            Size = 13,
+            Font = 2,
+            Center = true,
+            Color = Color3.fromRGB(255, 195, 70),
+            Outline = true,
+            OutlineColor = Color3.fromRGB(0, 0, 0),
+            ZIndex = 4,
+            Visible = false,
+        }),
+        Dist = NewDrawing("Text", {
+            Size = 12,
+            Font = 2,
+            Center = true,
+            Color = Color3.fromRGB(215, 220, 230),
+            Outline = true,
+            OutlineColor = Color3.fromRGB(0, 0, 0),
+            ZIndex = 4,
+            Visible = false,
+        }),
+    }
+end
+
+local function HideWorldEntry(entry)
+    entry.Label.Visible = false
+    entry.Dist.Visible = false
+end
+
+local function RemoveWorldEntry(inst)
+    local entry = WorldCache[inst]
+    if entry then
+        SafeRemove(entry.Label)
+        SafeRemove(entry.Dist)
+        WorldCache[inst] = nil
+    end
+end
+
+local function IsTeammate(player, useFlag)
+    if not useFlag then
+        return false
+    end
+    if LocalPlayer.Team ~= nil and player.Team ~= nil then
+        return LocalPlayer.Team == player.Team
+    end
+    local myAttr = LocalPlayer:GetAttribute("Team")
+    local theirAttr = player:GetAttribute("Team")
+    if myAttr ~= nil and theirAttr ~= nil then
+        return myAttr == theirAttr
+    end
+    if LocalPlayer.Neutral == false and player.Neutral == false and LocalPlayer.TeamColor == player.TeamColor then
+        return true
+    end
+    return false
+end
+
+local function IsSpreadKey(kLower)
+    return kLower:find("spread", 1, true)
+        or kLower:find("deviation", 1, true)
+        or kLower:find("inaccuracy", 1, true)
+        or kLower:find("bloom", 1, true)
+        or kLower:find("cone", 1, true)
+end
+
+local function IsRecoilKey(kLower)
+    if kLower:find("recovery", 1, true) or kLower:find("speed", 1, true) or kLower:find("damp", 1, true) then
+        return false
+    end
+    return kLower:find("recoil", 1, true)
+        or kLower:find("kick", 1, true)
+        or kLower:find("sway", 1, true)
+        or kLower:find("shake", 1, true)
+end
+
+local function ZeroValue(v)
+    local t = typeof(v)
+    if t == "number" then
+        return 0
+    elseif t == "Vector2" then
+        return Vector2.new(0, 0)
+    elseif t == "Vector3" then
+        return Vector3.new(0, 0, 0)
+    end
+    return v
+end
+
+local function PatchTableRecursive(tbl, backupTbl, mode, forceZero)
+    for k, v in pairs(tbl) do
+        local kLower = tostring(k):lower()
+        local matched = forceZero
+            or (mode == "Spread" and IsSpreadKey(kLower))
+            or (mode == "Recoil" and IsRecoilKey(kLower))
+        if matched then
+            if type(v) == "table" then
+                if not backupTbl[k] then
+                    backupTbl[k] = {}
+                end
+                PatchTableRecursive(v, backupTbl[k], mode, true)
+            elseif typeof(v) == "number" or typeof(v) == "Vector2" or typeof(v) == "Vector3" then
+                if backupTbl[k] == nil then
+                    backupTbl[k] = v
+                end
+                pcall(function()
+                    tbl[k] = ZeroValue(v)
+                end)
+            end
+        elseif type(v) == "table" and (kLower == "spread" or kLower == "recoil" or kLower == "camera" or kLower == "ads" or kLower == "hip") then
+            if not backupTbl[k] then
+                backupTbl[k] = {}
+            end
+            PatchTableRecursive(v, backupTbl[k], mode, false)
+        end
+    end
+end
+
+local function RestoreTableRecursive(tbl, backupTbl)
+    for k, v in pairs(backupTbl) do
+        if type(v) == "table" and type(tbl[k]) == "table" then
+            RestoreTableRecursive(tbl[k], v)
+        else
+            pcall(function()
+                tbl[k] = v
+            end)
+        end
+    end
+end
+
+local function ApplyGunMods()
+    local fw = ReplicatedStorage:FindFirstChild("FW_Weapons")
+    local gunSettings = fw and fw:FindFirstChild("GunSettings")
+    if not gunSettings then
+        return
+    end
+    for _, inst in ipairs(gunSettings:GetDescendants()) do
+        if inst:IsA("ModuleScript") then
+            local ok, mod = pcall(require, inst)
+            if ok and type(mod) == "table" then
+                if not GunBackups[mod] then
+                    GunBackups[mod] = { Spread = {}, Recoil = {} }
+                end
+                local b = GunBackups[mod]
+                if State.NoSpread then
+                    PatchTableRecursive(mod, b.Spread, "Spread", false)
+                elseif next(b.Spread) ~= nil then
+                    RestoreTableRecursive(mod, b.Spread)
+                    table.clear(b.Spread)
+                end
+                if State.NoRecoil then
+                    PatchTableRecursive(mod, b.Recoil, "Recoil", false)
+                elseif next(b.Recoil) ~= nil then
+                    RestoreTableRecursive(mod, b.Recoil)
+                    table.clear(b.Recoil)
+                end
+            end
+        end
+    end
+end
+
+local function RestoreAllGunMods()
+    for mod, b in pairs(GunBackups) do
+        RestoreTableRecursive(mod, b.Spread)
+        RestoreTableRecursive(mod, b.Recoil)
+    end
+    table.clear(GunBackups)
+end
+
+-- Replacement for the aim subsystem; the existing menu owns State.
+-- Uses the verified Cast:Fire(cframe, speed, behaviour) signature.
+-- Local-shot ownership remains a heuristic until the caller is available.
+local AimStatus = { Installed = false, Error = nil, Redirected = 0 }
+local AimHooks = {}
+local GuiService = game:GetService("GuiService")
+
+local function ResolveCharacter(player)
+    local character = player.Character
+    if character and character.Parent and character.Name:sub(1, 1) ~= "{" then
+        return character
+    end
+    local actual = workspace:FindFirstChild(player.Name)
+    if actual and actual:IsA("Model") and actual:FindFirstChildOfClass("Humanoid") then
+        return actual
+    end
+    return nil
+end
+
+local function AimMouseViewport()
+    local inset = GuiService:GetGuiInset()
+    return UserInputService:GetMouseLocation() - inset
+end
+
+local function VisibleFrom(origin, part, character, camera)
+    local parameters = RaycastParams.new()
+    parameters.FilterType = Enum.RaycastFilterType.Exclude
+    local excluded = { camera }
+    local actual = ResolveCharacter(LocalPlayer)
+    if actual then
+        table.insert(excluded, actual)
+    end
+    if LocalPlayer.Character and LocalPlayer.Character ~= actual then
+        table.insert(excluded, LocalPlayer.Character)
+    end
+    parameters.FilterDescendantsInstances = excluded
+    parameters.IgnoreWater = true
+    local hit = workspace:Raycast(origin, part.Position - origin, parameters)
+    return hit == nil or hit.Instance:IsDescendantOf(character)
+end
+
+local function SelectAimPart(camera, origin, maxDistance)
+    local mouse = AimMouseViewport()
+    local best, bestCharacter = nil, nil
+    local bestScore = State.FovRadius * State.FovRadius
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player == LocalPlayer or IsTeammate(player, State.AimTeamCheck) then
+            continue
+        end
+        local character = ResolveCharacter(player)
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if not character or not humanoid or humanoid.Health <= 0 then
+            continue
+        end
+        local name = State.AimHead and "Head" or "UpperTorso"
+        local part = character:FindFirstChild(name)
+            or character:FindFirstChild("Torso")
+            or character:FindFirstChild("HumanoidRootPart")
+        if not part or not part:IsA("BasePart") then
+            continue
+        end
+        if (part.Position - origin).Magnitude > maxDistance then
+            continue
+        end
+        local screen, onScreen = camera:WorldToViewportPoint(part.Position)
+        if not onScreen or screen.Z <= 0 then
+            continue
+        end
+        local offset = Vector2.new(screen.X, screen.Y) - mouse
+        local score = offset:Dot(offset)
+        if score < bestScore and (not State.AimVisCheck or VisibleFrom(origin, part, character, camera)) then
+            best, bestCharacter, bestScore = part, character, score
+        end
+    end
+    return best, bestCharacter
+end
+
+-- Exact constant-speed intercept for linear target motion. The inspected Cast
+-- has custom turning/drag, so this intentionally makes no gravity assumption.
+-- Prediction for nonzero acceleration/drag is disabled rather than guessed.
+local function Intercept(origin, part, speed)
+    local relative = part.Position - origin
+    local velocity = part.AssemblyLinearVelocity
+    local a = velocity:Dot(velocity) - speed * speed
+    local b = 2 * relative:Dot(velocity)
+    local c = relative:Dot(relative)
+    local time = nil
+    if c < 0.000001 then
+        return nil
+    elseif math.abs(a) < 0.000001 then
+        if math.abs(b) > 0.000001 then
+            local root = -c / b
+            if root > 0 then time = root end
+        end
+    else
+        local discriminant = b * b - 4 * a * c
+        if discriminant >= 0 then
+            local square = math.sqrt(discriminant)
+            local q = -0.5 * (b + (b >= 0 and square or -square))
+            if math.abs(q) > 0.000001 then
+                local first, second = q / a, c / q
+                if first > 0 then time = first end
+                if second > 0 and (not time or second < time) then time = second end
+            end
+        end
+    end
+    if not time or time > 3 then
+        return nil
+    end
+    return part.Position + velocity * time
+end
+
+local function IsCandidateShot(frame, speed, behaviour)
+    if typeof(frame) ~= "CFrame" or type(speed) ~= "number" or speed ~= speed or speed <= 0 or speed == math.huge then
+        return false
+    end
+    if type(behaviour) ~= "table" or behaviour.ReturnHit ~= true then
+        return false
+    end
+    local userData = behaviour.UserData
+    if type(userData) ~= "table" or userData.ID ~= "fw_framework_idf" or userData.Explosive then
+        return false
+    end
+    if behaviour.BallisticTarget ~= nil or behaviour.Target ~= nil or (behaviour.Burner or 0) ~= 0 then
+        return false
+    end
+    local character = ResolveCharacter(LocalPlayer)
+    local head = character and character:FindFirstChild("Head")
+    return head ~= nil and head:IsA("BasePart")
+        and character:FindFirstChildOfClass("Tool") ~= nil
+        and (frame.Position - head.Position).Magnitude <= 16
+end
+
+local function RedirectShot(frame, speed, behaviour)
+    if Unloaded or not State.SilentAim or MenuOpen or UserInputService:GetFocusedTextBox() then
+        return nil
+    end
+    if not IsCandidateShot(frame, speed, behaviour) then
+        return nil
+    end
+    local camera = workspace.CurrentCamera
+    if not camera then return nil end
+    local distance = type(behaviour.MaxDistance) == "number" and behaviour.MaxDistance or 3000
+    local part, character = SelectAimPart(camera, frame.Position, distance)
+    if not part or not character or not part.Parent then return nil end
+    local aimPoint = part.Position
+    -- Actual Cast drag/acceleration is not a standard ballistic parabola.
+    local acceleration = behaviour.Acceleration
+    local linear = acceleration == nil
+        or (typeof(acceleration) == "Vector2" and acceleration.Magnitude == 0)
+    if State.AimPrediction and linear and (behaviour.AirDrag or 0) == 0 then
+        aimPoint = Intercept(frame.Position, part, speed) or aimPoint
+    end
+    if (aimPoint - frame.Position).Magnitude < 0.001 then return nil end
+    if (aimPoint - frame.Position).Magnitude > distance then return nil end
+    return CFrame.lookAt(frame.Position, aimPoint)
+end
+
+local function RemoveAimHooks()
+    for index = #AimHooks, 1, -1 do
+        local record = AimHooks[index]
+        local ok, err = pcall(restorefunction, record.Target)
+        if ok then
+            table.remove(AimHooks, index)
+        else
+            AimStatus.Error = tostring(err)
+        end
+    end
+    AimStatus.Installed = #AimHooks > 0
+end
+
+local function InstallCastHooks()
+    if #AimHooks > 0 then return end
+    if type(hookfunction) ~= "function" or type(restorefunction) ~= "function" then
+        AimStatus.Error = "hookfunction/restorefunction unavailable"
+        return
+    end
+    local requirements = ReplicatedStorage:FindFirstChild("GameRequirements")
+    local instance = requirements and requirements:FindFirstChild("Cast")
+    if not instance or not instance:IsA("ModuleScript") then
+        AimStatus.Error = "GameRequirements.Cast not found"
+        return
+    end
+    local loaded, module = pcall(require, instance)
+    if not loaded or type(module) ~= "table" or type(module.Fire) ~= "function" then
+        AimStatus.Error = "Cast.Fire unavailable"
+        return
+    end
+    local target = module.Fire
+    local original
+    local wrapper = function(self, frame, speed, behaviour, ...)
+        -- Errors in aim selection never suppress the original shot.
+        local ok, redirected = pcall(RedirectShot, frame, speed, behaviour)
+        if not ok then
+            AimStatus.Error = tostring(redirected)
+        elseif redirected then
+            frame = redirected
+            AimStatus.Redirected += 1
+        end
+        return original(self, frame, speed, behaviour, ...)
+    end
+    local ok, result = pcall(hookfunction, target, wrapper)
+    if not ok or type(result) ~= "function" then
+        AimStatus.Error = "Cast.Fire hook installation failed"
+        return
+    end
+    original = result
+    table.insert(AimHooks, { Target = target })
+    AimStatus.Installed = true
+end
+
+
+local FpvKeywords = { "fpv", "mavic", "lancet", "drone", "uav", "quad", "strike" }
+local ShahedKeywords = { "shahed", "geran", "missile", "nuke", "b52", "rocket", "artillery", "mortar", "shell", "bomber" }
+
+local function MatchesAny(nameLower, list)
+    for _, kw in ipairs(list) do
+        if nameLower:find(kw, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function GetWorldPart(inst)
+    if inst:IsA("BasePart") then
+        return inst
+    end
+    if inst:IsA("Model") then
+        return inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart")
+    end
+    return nil
+end
+
+local function ScanWorldTargets()
+    table.clear(WorldTargets)
+    local seen = {}
+
+    local function AddIfMatch(inst, category, color)
+        if seen[inst] or Players:GetPlayerFromCharacter(inst) then
+            return
+        end
+        local part = GetWorldPart(inst)
+        if part then
+            seen[inst] = true
+            WorldTargets[inst] = {
+                Part = part,
+                Label = inst.Name,
+                Category = category,
+                Color = color,
+            }
+        end
+    end
+
+    for _, obj in ipairs(workspace:GetChildren()) do
+        if obj:IsA("Model") or obj:IsA("BasePart") then
+            local lower = obj.Name:lower()
+            if State.WorldFPV and MatchesAny(lower, FpvKeywords) then
+                AddIfMatch(obj, "FPV", Color3.fromRGB(255, 200, 75))
+            elseif State.WorldShahed and MatchesAny(lower, ShahedKeywords) then
+                AddIfMatch(obj, "SHAHED", Color3.fromRGB(255, 85, 85))
+            end
+        end
+    end
+
+    local dronesFolder = workspace:FindFirstChild("Drones")
+    if dronesFolder then
+        for _, obj in ipairs(dronesFolder:GetChildren()) do
+            local lower = obj.Name:lower()
+            if State.WorldShahed and MatchesAny(lower, ShahedKeywords) then
+                AddIfMatch(obj, "SHAHED", Color3.fromRGB(255, 85, 85))
+            elseif State.WorldFPV then
+                AddIfMatch(obj, "FPV", Color3.fromRGB(255, 200, 75))
+            end
+        end
+    end
+
+    if State.WorldVehicles then
+        local vehiclesFolder = workspace:FindFirstChild("Vehicles")
+        if vehiclesFolder then
+            for _, obj in ipairs(vehiclesFolder:GetChildren()) do
+                AddIfMatch(obj, "VEH", Color3.fromRGB(115, 210, 255))
+            end
+        end
+    end
+end
+
+local function Unload()
+    if Unloaded then
+        return
+    end
+    Unloaded = true
+    Dragging = false
+    DraggingSlider = nil
+
+    for _, conn in ipairs(Connections) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    table.clear(Connections)
+
+    RestoreAllGunMods()
+    RemoveAimHooks()
+
+    for player in pairs(EspCache) do
+        RemoveEspEntry(player)
+    end
+    table.clear(EspCache)
+
+    for inst in pairs(WorldCache) do
+        RemoveWorldEntry(inst)
+    end
+    table.clear(WorldCache)
+    table.clear(WorldTargets)
+
+    for _, obj in ipairs(MenuDrawings) do
+        SafeRemove(obj)
+    end
+    table.clear(MenuDrawings)
+    table.clear(TabButtons)
+    table.clear(RowElements)
+end
+
+local function PointInRect(pt, pos, size)
+    return pt.X >= pos.X and pt.X <= pos.X + size.X and pt.Y >= pos.Y and pt.Y <= pos.Y + size.Y
+end
+
+local function ApplySliderMouse(mouseX, sliderInfo)
+    local trackX = GetSliderBounds(sliderInfo.RowIndex)
+    local alpha = math.clamp((mouseX - trackX) / SliderTrackWidth, 0, 1)
+    local item = sliderInfo.Item
+    State[item.Key] = math.floor(item.Min + (item.Max - item.Min) * alpha + 0.5)
+    UpdateMenuLayout()
+end
+
+table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if Unloaded then
+        return
+    end
+    if input.KeyCode == Enum.KeyCode.Delete then
+        Unload()
+        return
+    end
+    if input.KeyCode == Enum.KeyCode.Home and not gameProcessed then
+        MenuOpen = not MenuOpen
+        if not MenuOpen then
+            Dragging = false
+            DraggingSlider = nil
+        end
+        UpdateMenuLayout()
+        return
+    end
+    if MenuOpen and input.UserInputType == Enum.UserInputType.MouseButton1 then
+        local mouse = UserInputService:GetMouseLocation()
+    if MenuOpen then
+        local status = AimStatus.Error and "error" or (AimStatus.Installed and "installed" or "off")
+        FooterText.Text = "[HOME] Menu [DEL] Unload | Aim: " .. status
+    end
+        if PointInRect(mouse, MenuPos, Vector2.new(MenuWidth, HeaderHeight)) then
+            Dragging = true
+            DragOffset = mouse - MenuPos
+            return
+        end
+        local tabY = MenuPos.Y + HeaderHeight
+        for i, tb in ipairs(TabButtons) do
+            local tx = MenuPos.X + ((i - 1) * TabWidth)
+            if PointInRect(mouse, Vector2.new(tx, tabY), Vector2.new(TabWidth, TabHeight)) then
+                ActiveTab = tb.Name
+                DraggingSlider = nil
+                UpdateMenuLayout()
+                return
+            end
+        end
+        local items = TabItems[ActiveTab] or {}
+        local startY = MenuPos.Y + HeaderHeight + TabHeight + 8
+        for i, item in ipairs(items) do
+            local y = startY + ((i - 1) * RowHeight)
+            if item.Type == "Toggle" then
+                if PointInRect(mouse, Vector2.new(MenuPos.X + 8, y), Vector2.new(MenuWidth - 16, RowHeight)) then
+                    State[item.Key] = not State[item.Key]
+                    if item.Key == "SilentAim" then
+                        if State.SilentAim then
+                            InstallCastHooks()
+                            if not AimStatus.Installed then State.SilentAim = false end
+                        else
+                            RemoveAimHooks()
+                        end
+                    end
+                    if item.Key == "NoSpread" or item.Key == "NoRecoil" then
+                        ApplyGunMods()
+                    end
+                    UpdateMenuLayout()
+                    return
+                end
+            elseif item.Type == "Slider" then
+                local trackX, trackY = GetSliderBounds(i)
+                if PointInRect(mouse, Vector2.new(trackX - 8, trackY - 8), Vector2.new(SliderTrackWidth + 16, SliderTrackHeight + 16)) then
+                    DraggingSlider = { RowIndex = i, Item = item }
+                    ApplySliderMouse(mouse.X, DraggingSlider)
+                    return
+                end
+            end
+        end
+    end
+
+
+end))
+
+table.insert(Connections, UserInputService.InputEnded:Connect(function(input)
+    if Unloaded then
+        return
+    end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        Dragging = false
+        DraggingSlider = nil
+    end
+end))
+
+table.insert(Connections, Players.PlayerRemoving:Connect(function(player)
+    RemoveEspEntry(player)
+end))
+
+table.insert(Connections, RunService.RenderStepped:Connect(function()
+    if Unloaded then
+        return
+    end
+
+    local mouse = UserInputService:GetMouseLocation()
+    if MenuOpen then
+        local status = AimStatus.Error and "error" or (AimStatus.Installed and "installed" or "off")
+        FooterText.Text = "[HOME] Menu [DEL] Unload | Aim: " .. status
+    end
+    if MenuOpen then
+        if Dragging then
+            MenuPos = mouse - DragOffset
+            UpdateMenuLayout()
+        elseif DraggingSlider then
+            ApplySliderMouse(mouse.X, DraggingSlider)
+        end
+    end
+
+    local camera = workspace.CurrentCamera
+    if State.SilentAim and State.ShowFov and camera then
+        FovCircle.Position = mouse
+        FovCircle.Radius = State.FovRadius
+        FovCircle.Visible = true
+    else
+        FovCircle.Visible = false
+    end
+
+    if not camera or not State.ESP then
+        for _, entry in pairs(EspCache) do
+            HideEspEntry(entry)
+        end
+    else
+        local activePlayers = {}
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                activePlayers[player] = true
+                local entry = EspCache[player]
+                if not entry then
+                    entry = CreateEspEntry()
+                    EspCache[player] = entry
+                end
+
+                local char = ResolveCharacter(player)
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+                if not char or not char.Parent or not hrp or not hum or hum.Health <= 0 or IsTeammate(player, State.TeamCheck) then
+                    HideEspEntry(entry)
+                else
+                    local rootPos = hrp.Position
+                    local screenPos, onScreen = camera:WorldToViewportPoint(rootPos)
+                    if not onScreen or screenPos.Z <= 0 then
+                        HideEspEntry(entry)
+                    else
+                        local topPos = camera:WorldToViewportPoint(rootPos + Vector3.new(0, 2.7, 0))
+                        local botPos = camera:WorldToViewportPoint(rootPos - Vector3.new(0, 3.0, 0))
+                        local boxH = math.max(12, math.abs(botPos.Y - topPos.Y))
+                        local boxW = math.max(8, boxH * 0.55)
+                        local boxX = screenPos.X - (boxW * 0.5)
+                        local boxY = topPos.Y
+
+                        if State.Boxes then
+                            entry.BoxOutline.Size = Vector2.new(boxW, boxH)
+                            entry.BoxOutline.Position = Vector2.new(boxX, boxY)
+                            entry.BoxOutline.Visible = true
+                            entry.Box.Size = Vector2.new(boxW, boxH)
+                            entry.Box.Position = Vector2.new(boxX, boxY)
+                            entry.Box.Visible = true
+                        else
+                            entry.BoxOutline.Visible = false
+                            entry.Box.Visible = false
+                        end
+
+                        if State.Names then
+                            entry.Name.Text = player.Name
+                            entry.Name.Position = Vector2.new(screenPos.X, boxY - 15)
+                            entry.Name.Visible = true
+                        else
+                            entry.Name.Visible = false
+                        end
+
+                        if State.Distance then
+                            local dist = math.floor((camera.CFrame.Position - rootPos).Magnitude)
+                            entry.Dist.Text = tostring(dist) .. " studs"
+                            entry.Dist.Position = Vector2.new(screenPos.X, boxY + boxH + 2)
+                            entry.Dist.Visible = true
+                        else
+                            entry.Dist.Visible = false
+                        end
+
+                        if State.HealthBar then
+                            local maxHp = hum.MaxHealth > 0 and hum.MaxHealth or 100
+                            local ratio = math.clamp(hum.Health / maxHp, 0, 1)
+                            local barX = boxX - 5
+                            local barBot = boxY + boxH
+                            local barTop = barBot - (boxH * ratio)
+                            entry.HealthBg.From = Vector2.new(barX, boxY - 1)
+                            entry.HealthBg.To = Vector2.new(barX, barBot + 1)
+                            entry.HealthBg.Visible = true
+                            entry.HealthBar.From = Vector2.new(barX, barBot)
+                            entry.HealthBar.To = Vector2.new(barX, barTop)
+                            entry.HealthBar.Color = Color3.fromRGB(math.floor(255 * (1 - ratio)), math.floor(235 * ratio), 60)
+                            entry.HealthBar.Visible = true
+                        else
+                            entry.HealthBg.Visible = false
+                            entry.HealthBar.Visible = false
+                        end
+                    end
+                end
+            end
+        end
+
+        for player in pairs(EspCache) do
+            if not activePlayers[player] then
+                RemoveEspEntry(player)
+            end
+        end
+    end
+
+    if not camera or not State.WorldESP then
+        for inst in pairs(WorldCache) do
+            RemoveWorldEntry(inst)
+        end
+    else
+        local now = os.clock()
+        if now - LastWorldScan >= 0.25 then
+            LastWorldScan = now
+            ScanWorldTargets()
+        end
+
+        for inst, info in pairs(WorldTargets) do
+            if not inst.Parent or not info.Part.Parent then
+                WorldTargets[inst] = nil
+                RemoveWorldEntry(inst)
+            else
+                local entry = WorldCache[inst]
+                if not entry then
+                    entry = CreateWorldEntry()
+                    WorldCache[inst] = entry
+                end
+                local pos = info.Part.Position
+                local screenPos, onScreen = camera:WorldToViewportPoint(pos)
+                if not onScreen or screenPos.Z <= 0 then
+                    HideWorldEntry(entry)
+                else
+                    entry.Label.Text = "[" .. info.Category .. "] " .. info.Label
+                    entry.Label.Color = info.Color
+                    entry.Label.Position = Vector2.new(screenPos.X, screenPos.Y - 8)
+                    entry.Label.Visible = true
+
+                    if State.WorldDistance then
+                        local dist = math.floor((camera.CFrame.Position - pos).Magnitude)
+                        entry.Dist.Text = tostring(dist) .. " studs"
+                        entry.Dist.Position = Vector2.new(screenPos.X, screenPos.Y + 6)
+                        entry.Dist.Visible = true
+                    else
+                        entry.Dist.Visible = false
+                    end
+                end
+            end
+        end
+
+        for inst in pairs(WorldCache) do
+            if not WorldTargets[inst] then
+                RemoveWorldEntry(inst)
+            end
+        end
+    end
+end))
+
+-- Install only when explicitly enabled from the existing menu.
+UpdateMenuLayout()
