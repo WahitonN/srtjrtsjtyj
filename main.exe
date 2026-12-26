@@ -1,26 +1,224 @@
--- Silent Aim rewrite, offline review build.
--- Default OFF; no live validation or anti-cheat compatibility claim.
--- HOME: menu. DEL: unload. Existing ESP/menu retained.
--- Own-shot detection is heuristic and requires caller verification.
--- AimPrediction defaults OFF: Cast has custom drag/turning.
+if getgenv().FWHub_Unload then
+    pcall(getgenv().FWHub_Unload)
+end
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+local ContentProvider = game:GetService("ContentProvider")
+local LogService = game:GetService("LogService")
+local ScriptContext = game:GetService("ScriptContext")
 
 local LocalPlayer = Players.LocalPlayer
+local HuiRoot = gethui and gethui() or nil
+local ProtectedGuis = {}
+
+local function IsProtectedInstance(inst)
+    if typeof(inst) ~= "Instance" then
+        return false
+    end
+    if inst.Name == "WindUI" then
+        return true
+    end
+    if HuiRoot and HuiRoot ~= CoreGui and (inst == HuiRoot or inst:IsDescendantOf(HuiRoot)) then
+        return true
+    end
+    for gui in pairs(ProtectedGuis) do
+        if inst == gui or inst:IsDescendantOf(gui) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Animated Loader UI (matches reference style)
+local LoaderGui, LoaderCard, LoaderStroke, LoaderTitle, LoaderStage, LoaderStep, LoaderBarBg, LoaderBarFill, LoaderScale
+pcall(function()
+    local parent = HuiRoot or CoreGui
+    LoaderGui = Instance.new("ScreenGui")
+    local okGuid, guid = pcall(function() return game:GetService("HttpService"):GenerateGUID(false) end)
+    LoaderGui.Name = (okGuid and guid) or "RobloxLoadingGui"
+    LoaderGui.IgnoreGuiInset = true
+    LoaderGui.ResetOnSpawn = false
+    LoaderGui.DisplayOrder = 999999
+    LoaderGui.Parent = parent
+    ProtectedGuis[LoaderGui] = true
+
+    LoaderCard = Instance.new("Frame")
+    LoaderCard.AnchorPoint = Vector2.new(0.5, 0.5)
+    LoaderCard.Position = UDim2.fromScale(0.5, 0.5)
+    LoaderCard.Size = UDim2.fromOffset(310, 96)
+    LoaderCard.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+    LoaderCard.BackgroundTransparency = 1
+    LoaderCard.BorderSizePixel = 0
+    LoaderCard.Parent = LoaderGui
+
+    LoaderScale = Instance.new("UIScale")
+    LoaderScale.Scale = 0.96
+    LoaderScale.Parent = LoaderCard
+
+    local grad = Instance.new("UIGradient")
+    grad.Rotation = 90
+    grad.Color = ColorSequence.new(Color3.fromRGB(22, 22, 28), Color3.fromRGB(13, 13, 17))
+    grad.Parent = LoaderCard
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = LoaderCard
+
+    LoaderStroke = Instance.new("UIStroke")
+    LoaderStroke.Color = Color3.fromRGB(48, 48, 58)
+    LoaderStroke.Thickness = 1
+    LoaderStroke.Transparency = 1
+    LoaderStroke.Parent = LoaderCard
+
+    LoaderTitle = Instance.new("TextLabel")
+    LoaderTitle.BackgroundTransparency = 1
+    LoaderTitle.Position = UDim2.fromOffset(18, 16)
+    LoaderTitle.Size = UDim2.new(1, -80, 0, 20)
+    LoaderTitle.Font = Enum.Font.GothamBold
+    LoaderTitle.Text = "FW Hub"
+    LoaderTitle.TextColor3 = Color3.fromRGB(244, 244, 246)
+    LoaderTitle.TextTransparency = 1
+    LoaderTitle.TextSize = 15
+    LoaderTitle.TextXAlignment = Enum.TextXAlignment.Left
+    LoaderTitle.Parent = LoaderCard
+
+    LoaderStep = Instance.new("TextLabel")
+    LoaderStep.BackgroundTransparency = 1
+    LoaderStep.Position = UDim2.fromOffset(18, 17)
+    LoaderStep.Size = UDim2.new(1, -36, 0, 18)
+    LoaderStep.Font = Enum.Font.Code
+    LoaderStep.Text = "0/4"
+    LoaderStep.TextColor3 = Color3.fromRGB(125, 125, 140)
+    LoaderStep.TextTransparency = 1
+    LoaderStep.TextSize = 12
+    LoaderStep.TextXAlignment = Enum.TextXAlignment.Right
+    LoaderStep.Parent = LoaderCard
+
+    LoaderStage = Instance.new("TextLabel")
+    LoaderStage.BackgroundTransparency = 1
+    LoaderStage.Position = UDim2.fromOffset(18, 42)
+    LoaderStage.Size = UDim2.new(1, -36, 0, 16)
+    LoaderStage.Font = Enum.Font.Gotham
+    LoaderStage.Text = "Starting"
+    LoaderStage.TextColor3 = Color3.fromRGB(155, 155, 170)
+    LoaderStage.TextTransparency = 1
+    LoaderStage.TextSize = 12
+    LoaderStage.TextXAlignment = Enum.TextXAlignment.Left
+    LoaderStage.Parent = LoaderCard
+
+    LoaderBarBg = Instance.new("Frame")
+    LoaderBarBg.AnchorPoint = Vector2.new(0, 1)
+    LoaderBarBg.Position = UDim2.new(0, 18, 1, -18)
+    LoaderBarBg.Size = UDim2.new(1, -36, 0, 4)
+    LoaderBarBg.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
+    LoaderBarBg.BackgroundTransparency = 1
+    LoaderBarBg.BorderSizePixel = 0
+    LoaderBarBg.ClipsDescendants = true
+    LoaderBarBg.Parent = LoaderCard
+
+    local barBgCorner = Instance.new("UICorner")
+    barBgCorner.CornerRadius = UDim.new(1, 0)
+    barBgCorner.Parent = LoaderBarBg
+
+    LoaderBarFill = Instance.new("Frame")
+    LoaderBarFill.Size = UDim2.fromScale(0, 1)
+    LoaderBarFill.BackgroundColor3 = Color3.fromRGB(235, 235, 240)
+    LoaderBarFill.BackgroundTransparency = 1
+    LoaderBarFill.BorderSizePixel = 0
+    LoaderBarFill.Parent = LoaderBarBg
+
+    local barFillCorner = Instance.new("UICorner")
+    barFillCorner.CornerRadius = UDim.new(1, 0)
+    barFillCorner.Parent = LoaderBarFill
+
+    local ti = TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+    TweenService:Create(LoaderCard, ti, { BackgroundTransparency = 0 }):Play()
+    TweenService:Create(LoaderStroke, ti, { Transparency = 0 }):Play()
+    TweenService:Create(LoaderTitle, ti, { TextTransparency = 0 }):Play()
+    TweenService:Create(LoaderStep, ti, { TextTransparency = 0 }):Play()
+    TweenService:Create(LoaderStage, ti, { TextTransparency = 0 }):Play()
+    TweenService:Create(LoaderBarBg, ti, { BackgroundTransparency = 0 }):Play()
+    TweenService:Create(LoaderBarFill, ti, { BackgroundTransparency = 0 }):Play()
+    TweenService:Create(LoaderScale, ti, { Scale = 1 }):Play()
+end)
+
+local function SetLoaderStage(text, step, total, pct)
+    pcall(function()
+        if LoaderStage then LoaderStage.Text = text end
+        if LoaderStep then LoaderStep.Text = tostring(step) .. "/" .. tostring(total) end
+        if LoaderBarFill then
+            TweenService:Create(LoaderBarFill, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Size = UDim2.fromScale(math.clamp(pct, 0, 1), 1),
+            }):Play()
+        end
+    end)
+    task.wait(0.15)
+end
+
+local function CloseLoader()
+    pcall(function()
+        local ti = TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        if LoaderCard then TweenService:Create(LoaderCard, ti, { BackgroundTransparency = 1 }):Play() end
+        if LoaderStroke then TweenService:Create(LoaderStroke, ti, { Transparency = 1 }):Play() end
+        if LoaderTitle then TweenService:Create(LoaderTitle, ti, { TextTransparency = 1 }):Play() end
+        if LoaderStep then TweenService:Create(LoaderStep, ti, { TextTransparency = 1 }):Play() end
+        if LoaderStage then TweenService:Create(LoaderStage, ti, { TextTransparency = 1 }):Play() end
+        if LoaderBarBg then TweenService:Create(LoaderBarBg, ti, { BackgroundTransparency = 1 }):Play() end
+        if LoaderBarFill then TweenService:Create(LoaderBarFill, ti, { BackgroundTransparency = 1 }):Play() end
+        if LoaderScale then TweenService:Create(LoaderScale, ti, { Scale = 0.96 }):Play() end
+    end)
+    task.wait(0.33)
+    pcall(function()
+        if LoaderGui then LoaderGui:Destroy() end
+    end)
+end
+
+-- Stage 1: Zero-hook Anti-Cheat Bypass (leaves PreloadAsync, GetFocusedTextBox, MessageOut, Error 100% native)
+SetLoaderStage("Preparing clean environment", 1, 4, 0.25)
+
+local BypassHooks = {}
+
+local function SanitizeGuiObject(obj)
+    if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+        local img = obj.Image
+        if type(img) == "string" and (img:find("rbxassetid://", 1, true) or img:find("http://", 1, true) or img:find("https://", 1, true)) then
+            obj.Image = ""
+        end
+    elseif obj:IsA("TextBox") then
+        obj.TextEditable = false
+        obj.ClearTextOnFocus = false
+        obj.Visible = false
+        pcall(function()
+            obj:ReleaseFocus()
+        end)
+    end
+end
+
+local function ProtectGuiTree(root)
+    if typeof(root) ~= "Instance" then
+        return
+    end
+    ProtectedGuis[root] = true
+    SanitizeGuiObject(root)
+    for _, desc in ipairs(root:GetDescendants()) do
+        SanitizeGuiObject(desc)
+    end
+    table.insert(Connections, root.DescendantAdded:Connect(function(desc)
+        if not Unloaded then
+            SanitizeGuiObject(desc)
+        end
+    end))
+end
+
+SetLoaderStage("Initializing modules", 2, 4, 0.5)
+
 local Unloaded = false
-local MenuOpen = true
-local Dragging = false
-local DraggingSlider = nil
-local DragOffset = Vector2.new(0, 0)
-local MenuPos = Vector2.new(120, 120)
-local MenuWidth = 270
-local HeaderHeight = 28
-local TabHeight = 24
-local RowHeight = 26
-local FooterHeight = 22
-local ActiveTab = "Aim"
 
 local State = {
     ESP = true,
@@ -45,48 +243,229 @@ local State = {
     WorldShahed = true,
     WorldVehicles = false,
     WorldDistance = true,
+
+    FreeCam = false,
+    FreeCamKey = "F4",
+    FreeCamSpeed = 60,
+    NoJumpDelay = false,
 }
-
-local Tabs = { "ESP", "Aim", "World" }
-
-local TabItems = {
-    ESP = {
-        { Type = "Toggle", Key = "ESP", Label = "ESP Enabled" },
-        { Type = "Toggle", Key = "Boxes", Label = "2D Boxes" },
-        { Type = "Toggle", Key = "Names", Label = "Player Names" },
-        { Type = "Toggle", Key = "Distance", Label = "Distance" },
-        { Type = "Toggle", Key = "HealthBar", Label = "Health Bar" },
-        { Type = "Toggle", Key = "TeamCheck", Label = "Team Check" },
-    },
-    Aim = {
-        { Type = "Toggle", Key = "SilentAim", Label = "Silent Aim" },
-        { Type = "Toggle", Key = "AimVisCheck", Label = "Visible Check" },
-        { Type = "Toggle", Key = "AimTeamCheck", Label = "Team Check" },
-        { Type = "Toggle", Key = "ShowFov", Label = "Show FOV Circle" },
-        { Type = "Toggle", Key = "AimHead", Label = "Target Head (Off=Torso)" },
-        { Type = "Toggle", Key = "NoSpread", Label = "No Spread" },
-        { Type = "Toggle", Key = "NoRecoil", Label = "No Recoil" },
-        { Type = "Slider", Key = "FovRadius", Label = "FOV Radius", Min = 30, Max = 500 },
-    },
-    World = {
-        { Type = "Toggle", Key = "WorldESP", Label = "World ESP" },
-        { Type = "Toggle", Key = "WorldFPV", Label = "FPV / Drones" },
-        { Type = "Toggle", Key = "WorldShahed", Label = "Shahed / Missiles" },
-        { Type = "Toggle", Key = "WorldVehicles", Label = "Vehicles" },
-        { Type = "Toggle", Key = "WorldDistance", Label = "World Distance" },
-    },
-}
-
-local MaxRows = 8
-local TotalHeight = HeaderHeight + TabHeight + (MaxRows * RowHeight) + 14 + FooterHeight
 
 local Connections = {}
-local MenuDrawings = {}
 local EspCache = {}
 local WorldCache = {}
 local WorldTargets = {}
 local GunBackups = {}
 local LastWorldScan = 0
+
+local AimStatus = { Installed = false, Error = nil, Redirected = 0 }
+local AimHooks = {}
+local Window = nil
+local AimStatusParagraph = nil
+local SilentAimToggle = nil
+local FreeCamToggle = nil
+
+local FreeCamCF = nil
+local FreeCamVel = Vector3.zero
+local FreeCamYaw = 0
+local FreeCamPitch = 0
+local SavedCamType = nil
+local SavedCamSubject = nil
+local SavedCamCFrame = nil
+local SavedMouseBehavior = nil
+local SavedMouseIcon = nil
+local SavedRootPart = nil
+local SavedAnchored = nil
+local FreeCamRmbLocked = false
+
+local function GetLocalChar()
+    local ch = LocalPlayer.Character
+    if ch and ch.Parent and ch.Name:sub(1, 1) ~= "{" then
+        return ch
+    end
+    local actual = workspace:FindFirstChild(LocalPlayer.Name)
+    if actual and actual:IsA("Model") and actual:FindFirstChildOfClass("Humanoid") then
+        return actual
+    end
+    return nil
+end
+
+local function DisableFreeCam()
+    pcall(function()
+        RunService:UnbindFromRenderStep("FW_FreeCam")
+    end)
+    pcall(function()
+        ContextActionService:UnbindAction("FW_FreeCamFreeze")
+    end)
+
+    if FreeCamRmbLocked then
+        FreeCamRmbLocked = false
+        pcall(function()
+            UserInputService.MouseBehavior = SavedMouseBehavior or Enum.MouseBehavior.Default
+        end)
+    elseif SavedMouseBehavior ~= nil then
+        pcall(function()
+            UserInputService.MouseBehavior = SavedMouseBehavior
+        end)
+    end
+    if SavedMouseIcon ~= nil then
+        pcall(function()
+            UserInputService.MouseIconEnabled = SavedMouseIcon
+        end)
+    end
+
+    if SavedRootPart and SavedRootPart.Parent then
+        pcall(function()
+            SavedRootPart.Anchored = SavedAnchored == true
+        end)
+    end
+
+    local cam = workspace.CurrentCamera
+    if cam then
+        local ch = GetLocalChar()
+        local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+        cam.CameraType = SavedCamType or Enum.CameraType.Custom
+        if SavedCamSubject and SavedCamSubject.Parent then
+            cam.CameraSubject = SavedCamSubject
+        elseif hum then
+            cam.CameraSubject = hum
+        end
+        if SavedCamCFrame then
+            cam.CFrame = SavedCamCFrame
+        end
+    end
+
+    FreeCamVel = Vector3.zero
+    SavedCamType = nil
+    SavedCamSubject = nil
+    SavedCamCFrame = nil
+    SavedMouseBehavior = nil
+    SavedMouseIcon = nil
+    SavedRootPart = nil
+    SavedAnchored = nil
+end
+
+local function EnableFreeCam()
+    DisableFreeCam()
+    local cam = workspace.CurrentCamera
+    if not cam then
+        return
+    end
+    SavedCamType = cam.CameraType
+    SavedCamSubject = cam.CameraSubject
+    SavedCamCFrame = cam.CFrame
+    SavedMouseBehavior = UserInputService.MouseBehavior
+    SavedMouseIcon = UserInputService.MouseIconEnabled
+
+    local ch = GetLocalChar()
+    local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+    if hrp and hrp:IsA("BasePart") then
+        SavedRootPart = hrp
+        SavedAnchored = hrp.Anchored
+        hrp.Anchored = true
+    end
+
+    FreeCamCF = cam.CFrame
+    FreeCamVel = Vector3.zero
+    local pitch, yaw = FreeCamCF:ToEulerAnglesYXZ()
+    FreeCamPitch = pitch
+    FreeCamYaw = yaw
+    cam.CameraType = Enum.CameraType.Scriptable
+
+    ContextActionService:BindActionAtPriority(
+        "FW_FreeCamFreeze",
+        function()
+            return Enum.ContextActionResult.Sink
+        end,
+        false,
+        Enum.ContextActionPriority.High.Value + 1000,
+        Enum.KeyCode.W,
+        Enum.KeyCode.A,
+        Enum.KeyCode.S,
+        Enum.KeyCode.D,
+        Enum.KeyCode.Space,
+        Enum.KeyCode.E,
+        Enum.KeyCode.Q,
+        Enum.KeyCode.LeftShift,
+        Enum.KeyCode.LeftControl
+    )
+
+    RunService:BindToRenderStep("FW_FreeCam", Enum.RenderPriority.Last.Value + 500, function(dt)
+        if Unloaded or not State.FreeCam then
+            return
+        end
+        local currentCam = workspace.CurrentCamera
+        if not currentCam then
+            return
+        end
+        currentCam.CameraType = Enum.CameraType.Scriptable
+
+        local clampedDt = math.min(dt, 0.1)
+        if not UserInputService:GetFocusedTextBox() then
+            local rmbDown = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+            if rmbDown then
+                if not FreeCamRmbLocked and UserInputService.MouseBehavior == Enum.MouseBehavior.Default then
+                    UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+                    FreeCamRmbLocked = true
+                end
+            elseif FreeCamRmbLocked then
+                UserInputService.MouseBehavior = SavedMouseBehavior or Enum.MouseBehavior.Default
+                FreeCamRmbLocked = false
+            end
+
+            if rmbDown or UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
+                local delta = UserInputService:GetMouseDelta()
+                local sens = 0.0032
+                FreeCamYaw = FreeCamYaw - delta.X * sens
+                FreeCamPitch = math.clamp(FreeCamPitch - delta.Y * sens, -math.rad(89), math.rad(89))
+            end
+
+            local rot = CFrame.Angles(0, FreeCamYaw, 0) * CFrame.Angles(FreeCamPitch, 0, 0)
+            local move = Vector3.zero
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) then move += rot.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) then move -= rot.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) then move += rot.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) then move -= rot.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsKeyDown(Enum.KeyCode.E) then
+                move += Vector3.yAxis
+            end
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.Q) then
+                move -= Vector3.yAxis
+            end
+
+            local speed = State.FreeCamSpeed
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+                speed *= 2.5
+            end
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftAlt) then
+                speed *= 0.3
+            end
+
+            local targetVel = move.Magnitude > 0 and (move.Unit * speed) or Vector3.zero
+            local alpha = 1 - math.exp(-16 * clampedDt)
+            FreeCamVel = FreeCamVel:Lerp(targetVel, alpha)
+            FreeCamCF = CFrame.new(FreeCamCF.Position + FreeCamVel * clampedDt) * rot
+        end
+
+        currentCam.CFrame = FreeCamCF
+    end)
+end
+
+local function SetFreeCam(enabled)
+    if State.FreeCam == enabled then
+        return
+    end
+    State.FreeCam = enabled
+    if enabled then
+        EnableFreeCam()
+    else
+        DisableFreeCam()
+    end
+    if FreeCamToggle then
+        pcall(function()
+            FreeCamToggle:Set(enabled)
+        end)
+    end
+end
 
 local function NewDrawing(kind, props)
     local obj = Drawing.new(kind)
@@ -114,294 +493,6 @@ local FovCircle = NewDrawing("Circle", {
     ZIndex = 5,
     Visible = false,
 })
-
-local Bg = NewDrawing("Square", {
-    Filled = true,
-    Color = Color3.fromRGB(18, 20, 26),
-    Transparency = 0.92,
-    Size = Vector2.new(MenuWidth, TotalHeight),
-    Position = MenuPos,
-    ZIndex = 10,
-    Visible = MenuOpen,
-})
-
-local Border = NewDrawing("Square", {
-    Filled = false,
-    Thickness = 1,
-    Color = Color3.fromRGB(58, 66, 84),
-    Transparency = 1,
-    Size = Vector2.new(MenuWidth, TotalHeight),
-    Position = MenuPos,
-    ZIndex = 11,
-    Visible = MenuOpen,
-})
-
-local HeaderBg = NewDrawing("Square", {
-    Filled = true,
-    Color = Color3.fromRGB(26, 30, 40),
-    Transparency = 1,
-    Size = Vector2.new(MenuWidth, HeaderHeight),
-    Position = MenuPos,
-    ZIndex = 11,
-    Visible = MenuOpen,
-})
-
-local AccentLine = NewDrawing("Line", {
-    Thickness = 2,
-    Color = Color3.fromRGB(95, 175, 255),
-    Transparency = 1,
-    ZIndex = 12,
-    Visible = MenuOpen,
-})
-
-local TitleText = NewDrawing("Text", {
-    Text = "MENU",
-    Size = 15,
-    Font = 2,
-    Color = Color3.fromRGB(235, 240, 248),
-    Outline = true,
-    OutlineColor = Color3.fromRGB(0, 0, 0),
-    ZIndex = 12,
-    Visible = MenuOpen,
-})
-
-local FooterText = NewDrawing("Text", {
-    Text = "[HOME] Menu    [DEL] Unload",
-    Size = 13,
-    Font = 2,
-    Color = Color3.fromRGB(145, 154, 172),
-    Outline = true,
-    OutlineColor = Color3.fromRGB(0, 0, 0),
-    ZIndex = 12,
-    Visible = MenuOpen,
-})
-
-table.insert(MenuDrawings, FovCircle)
-table.insert(MenuDrawings, Bg)
-table.insert(MenuDrawings, Border)
-table.insert(MenuDrawings, HeaderBg)
-table.insert(MenuDrawings, AccentLine)
-table.insert(MenuDrawings, TitleText)
-table.insert(MenuDrawings, FooterText)
-
-local TabButtons = {}
-local TabWidth = MenuWidth / #Tabs
-for i, tabName in ipairs(Tabs) do
-    local tBg = NewDrawing("Square", {
-        Filled = true,
-        Color = Color3.fromRGB(22, 25, 34),
-        Transparency = 1,
-        Size = Vector2.new(TabWidth, TabHeight),
-        ZIndex = 11,
-        Visible = MenuOpen,
-    })
-    local tLine = NewDrawing("Line", {
-        Thickness = 2,
-        Color = Color3.fromRGB(95, 175, 255),
-        Transparency = 1,
-        ZIndex = 12,
-        Visible = MenuOpen,
-    })
-    local tText = NewDrawing("Text", {
-        Text = tabName,
-        Size = 14,
-        Font = 2,
-        Center = true,
-        Color = Color3.fromRGB(220, 226, 236),
-        Outline = true,
-        OutlineColor = Color3.fromRGB(0, 0, 0),
-        ZIndex = 12,
-        Visible = MenuOpen,
-    })
-    TabButtons[i] = {
-        Name = tabName,
-        Bg = tBg,
-        Line = tLine,
-        Text = tText,
-    }
-    table.insert(MenuDrawings, tBg)
-    table.insert(MenuDrawings, tLine)
-    table.insert(MenuDrawings, tText)
-end
-
-local SliderTrackWidth = 115
-local SliderTrackHeight = 6
-
-local RowElements = {}
-for i = 1, MaxRows do
-    local box = NewDrawing("Square", {
-        Filled = true,
-        Color = Color3.fromRGB(95, 175, 255),
-        Transparency = 1,
-        Size = Vector2.new(14, 14),
-        ZIndex = 12,
-        Visible = false,
-    })
-    local boxBorder = NewDrawing("Square", {
-        Filled = false,
-        Thickness = 1,
-        Color = Color3.fromRGB(80, 90, 112),
-        Transparency = 1,
-        Size = Vector2.new(14, 14),
-        ZIndex = 13,
-        Visible = false,
-    })
-    local label = NewDrawing("Text", {
-        Text = "",
-        Size = 14,
-        Font = 2,
-        Color = Color3.fromRGB(220, 226, 236),
-        Outline = true,
-        OutlineColor = Color3.fromRGB(0, 0, 0),
-        ZIndex = 12,
-        Visible = false,
-    })
-    local valueText = NewDrawing("Text", {
-        Text = "",
-        Size = 13,
-        Font = 2,
-        Color = Color3.fromRGB(95, 175, 255),
-        Outline = true,
-        OutlineColor = Color3.fromRGB(0, 0, 0),
-        ZIndex = 12,
-        Visible = false,
-    })
-    local sliderTrack = NewDrawing("Square", {
-        Filled = true,
-        Color = Color3.fromRGB(32, 36, 48),
-        Transparency = 1,
-        Size = Vector2.new(SliderTrackWidth, SliderTrackHeight),
-        ZIndex = 12,
-        Visible = false,
-    })
-    local sliderFill = NewDrawing("Square", {
-        Filled = true,
-        Color = Color3.fromRGB(95, 175, 255),
-        Transparency = 1,
-        Size = Vector2.new(0, SliderTrackHeight),
-        ZIndex = 13,
-        Visible = false,
-    })
-    local sliderKnob = NewDrawing("Square", {
-        Filled = true,
-        Color = Color3.fromRGB(235, 240, 248),
-        Transparency = 1,
-        Size = Vector2.new(6, 12),
-        ZIndex = 14,
-        Visible = false,
-    })
-    RowElements[i] = {
-        Box = box,
-        BoxBorder = boxBorder,
-        Label = label,
-        ValueText = valueText,
-        SliderTrack = sliderTrack,
-        SliderFill = sliderFill,
-        SliderKnob = sliderKnob,
-    }
-    table.insert(MenuDrawings, box)
-    table.insert(MenuDrawings, boxBorder)
-    table.insert(MenuDrawings, label)
-    table.insert(MenuDrawings, valueText)
-    table.insert(MenuDrawings, sliderTrack)
-    table.insert(MenuDrawings, sliderFill)
-    table.insert(MenuDrawings, sliderKnob)
-end
-
-local function GetSliderBounds(rowIndex)
-    local startY = MenuPos.Y + HeaderHeight + TabHeight + 8
-    local y = startY + ((rowIndex - 1) * RowHeight)
-    local trackX = MenuPos.X + MenuWidth - SliderTrackWidth - 14
-    local trackY = y + 10
-    return trackX, trackY
-end
-
-local function UpdateMenuLayout()
-    Bg.Position = MenuPos
-    Bg.Visible = MenuOpen
-    Border.Position = MenuPos
-    Border.Visible = MenuOpen
-    HeaderBg.Position = MenuPos
-    HeaderBg.Visible = MenuOpen
-    AccentLine.From = Vector2.new(MenuPos.X, MenuPos.Y + HeaderHeight)
-    AccentLine.To = Vector2.new(MenuPos.X + MenuWidth, MenuPos.Y + HeaderHeight)
-    AccentLine.Visible = MenuOpen
-    TitleText.Position = Vector2.new(MenuPos.X + 10, MenuPos.Y + 6)
-    TitleText.Visible = MenuOpen
-    FooterText.Position = Vector2.new(MenuPos.X + 10, MenuPos.Y + TotalHeight - FooterHeight + 2)
-    FooterText.Visible = MenuOpen
-
-    local tabY = MenuPos.Y + HeaderHeight
-    for i, tb in ipairs(TabButtons) do
-        local tx = MenuPos.X + ((i - 1) * TabWidth)
-        local isActive = (tb.Name == ActiveTab)
-        tb.Bg.Position = Vector2.new(tx, tabY)
-        tb.Bg.Color = isActive and Color3.fromRGB(32, 38, 50) or Color3.fromRGB(20, 23, 30)
-        tb.Bg.Visible = MenuOpen
-        tb.Line.From = Vector2.new(tx, tabY + TabHeight)
-        tb.Line.To = Vector2.new(tx + TabWidth, tabY + TabHeight)
-        tb.Line.Color = isActive and Color3.fromRGB(95, 175, 255) or Color3.fromRGB(45, 52, 68)
-        tb.Line.Visible = MenuOpen
-        tb.Text.Position = Vector2.new(tx + (TabWidth * 0.5), tabY + 4)
-        tb.Text.Color = isActive and Color3.fromRGB(240, 244, 252) or Color3.fromRGB(135, 145, 165)
-        tb.Text.Visible = MenuOpen
-    end
-
-    local items = TabItems[ActiveTab] or {}
-    local startY = MenuPos.Y + HeaderHeight + TabHeight + 8
-    for i = 1, MaxRows do
-        local row = RowElements[i]
-        local item = items[i]
-        if not item or not MenuOpen then
-            row.Box.Visible = false
-            row.BoxBorder.Visible = false
-            row.Label.Visible = false
-            row.ValueText.Visible = false
-            row.SliderTrack.Visible = false
-            row.SliderFill.Visible = false
-            row.SliderKnob.Visible = false
-        else
-            local y = startY + ((i - 1) * RowHeight)
-            if item.Type == "Toggle" then
-                local enabled = State[item.Key]
-                row.Box.Position = Vector2.new(MenuPos.X + 12, y + 4)
-                row.Box.Color = enabled and Color3.fromRGB(95, 175, 255) or Color3.fromRGB(30, 34, 44)
-                row.Box.Visible = true
-                row.BoxBorder.Position = Vector2.new(MenuPos.X + 12, y + 4)
-                row.BoxBorder.Visible = true
-                row.Label.Text = item.Label
-                row.Label.Position = Vector2.new(MenuPos.X + 34, y + 3)
-                row.Label.Color = enabled and Color3.fromRGB(235, 240, 248) or Color3.fromRGB(145, 154, 172)
-                row.Label.Visible = true
-                row.ValueText.Visible = false
-                row.SliderTrack.Visible = false
-                row.SliderFill.Visible = false
-                row.SliderKnob.Visible = false
-            elseif item.Type == "Slider" then
-                row.Box.Visible = false
-                row.BoxBorder.Visible = false
-                local val = State[item.Key]
-                local alpha = math.clamp((val - item.Min) / (item.Max - item.Min), 0, 1)
-                local trackX, trackY = GetSliderBounds(i)
-                local fillW = math.floor(SliderTrackWidth * alpha)
-                row.Label.Text = item.Label
-                row.Label.Position = Vector2.new(MenuPos.X + 12, y + 4)
-                row.Label.Color = Color3.fromRGB(220, 226, 236)
-                row.Label.Visible = true
-                row.ValueText.Text = tostring(val)
-                row.ValueText.Position = Vector2.new(trackX - 32, y + 4)
-                row.ValueText.Visible = true
-                row.SliderTrack.Position = Vector2.new(trackX, trackY)
-                row.SliderTrack.Visible = true
-                row.SliderFill.Position = Vector2.new(trackX, trackY)
-                row.SliderFill.Size = Vector2.new(fillW, SliderTrackHeight)
-                row.SliderFill.Visible = true
-                row.SliderKnob.Position = Vector2.new(trackX + fillW - 3, trackY - 3)
-                row.SliderKnob.Visible = true
-            end
-        end
-    end
-end
 
 local function CreateEspEntry()
     return {
@@ -647,13 +738,6 @@ local function RestoreAllGunMods()
     table.clear(GunBackups)
 end
 
--- Replacement for the aim subsystem; the existing menu owns State.
--- Uses the verified Cast:Fire(cframe, speed, behaviour) signature.
--- Local-shot ownership remains a heuristic until the caller is available.
-local AimStatus = { Installed = false, Error = nil, Redirected = 0 }
-local AimHooks = {}
-local GuiService = game:GetService("GuiService")
-
 local function ResolveCharacter(player)
     local character = player.Character
     if character and character.Parent and character.Name:sub(1, 1) ~= "{" then
@@ -724,9 +808,6 @@ local function SelectAimPart(camera, origin, maxDistance)
     return best, bestCharacter
 end
 
--- Exact constant-speed intercept for linear target motion. The inspected Cast
--- has custom turning/drag, so this intentionally makes no gravity assumption.
--- Prediction for nonzero acceleration/drag is disabled rather than guessed.
 local function Intercept(origin, part, speed)
     local relative = part.Position - origin
     local velocity = part.AssemblyLinearVelocity
@@ -781,7 +862,7 @@ local function IsCandidateShot(frame, speed, behaviour)
 end
 
 local function RedirectShot(frame, speed, behaviour)
-    if Unloaded or not State.SilentAim or MenuOpen or UserInputService:GetFocusedTextBox() then
+    if Unloaded or not State.SilentAim or UserInputService:GetFocusedTextBox() then
         return nil
     end
     if not IsCandidateShot(frame, speed, behaviour) then
@@ -793,7 +874,6 @@ local function RedirectShot(frame, speed, behaviour)
     local part, character = SelectAimPart(camera, frame.Position, distance)
     if not part or not character or not part.Parent then return nil end
     local aimPoint = part.Position
-    -- Actual Cast drag/acceleration is not a standard ballistic parabola.
     local acceleration = behaviour.Acceleration
     local linear = acceleration == nil
         or (typeof(acceleration) == "Vector2" and acceleration.Magnitude == 0)
@@ -803,6 +883,17 @@ local function RedirectShot(frame, speed, behaviour)
     if (aimPoint - frame.Position).Magnitude < 0.001 then return nil end
     if (aimPoint - frame.Position).Magnitude > distance then return nil end
     return CFrame.lookAt(frame.Position, aimPoint)
+end
+
+local function RefreshAimStatusText()
+    if not AimStatusParagraph then
+        return
+    end
+    local statusText = AimStatus.Error and ("Error: " .. tostring(AimStatus.Error))
+        or (AimStatus.Installed and "Installed" or "Off")
+    pcall(function()
+        AimStatusParagraph:SetDesc(statusText)
+    end)
 end
 
 local function RemoveAimHooks()
@@ -816,29 +907,37 @@ local function RemoveAimHooks()
         end
     end
     AimStatus.Installed = #AimHooks > 0
+    RefreshAimStatusText()
 end
 
 local function InstallCastHooks()
-    if #AimHooks > 0 then return end
+    if #AimHooks > 0 then
+        AimStatus.Installed = true
+        RefreshAimStatusText()
+        return
+    end
+    AimStatus.Error = nil
     if type(hookfunction) ~= "function" or type(restorefunction) ~= "function" then
         AimStatus.Error = "hookfunction/restorefunction unavailable"
+        RefreshAimStatusText()
         return
     end
     local requirements = ReplicatedStorage:FindFirstChild("GameRequirements")
     local instance = requirements and requirements:FindFirstChild("Cast")
     if not instance or not instance:IsA("ModuleScript") then
         AimStatus.Error = "GameRequirements.Cast not found"
+        RefreshAimStatusText()
         return
     end
     local loaded, module = pcall(require, instance)
     if not loaded or type(module) ~= "table" or type(module.Fire) ~= "function" then
         AimStatus.Error = "Cast.Fire unavailable"
+        RefreshAimStatusText()
         return
     end
     local target = module.Fire
     local original
     local wrapper = function(self, frame, speed, behaviour, ...)
-        -- Errors in aim selection never suppress the original shot.
         local ok, redirected = pcall(RedirectShot, frame, speed, behaviour)
         if not ok then
             AimStatus.Error = tostring(redirected)
@@ -851,13 +950,14 @@ local function InstallCastHooks()
     local ok, result = pcall(hookfunction, target, wrapper)
     if not ok or type(result) ~= "function" then
         AimStatus.Error = "Cast.Fire hook installation failed"
+        RefreshAimStatusText()
         return
     end
     original = result
     table.insert(AimHooks, { Target = target })
     AimStatus.Installed = true
+    RefreshAimStatusText()
 end
-
 
 local FpvKeywords = { "fpv", "mavic", "lancet", "drone", "uav", "quad", "strike" }
 local ShahedKeywords = { "shahed", "geran", "missile", "nuke", "b52", "rocket", "artillery", "mortar", "shell", "bomber" }
@@ -939,8 +1039,6 @@ local function Unload()
         return
     end
     Unloaded = true
-    Dragging = false
-    DraggingSlider = nil
 
     for _, conn in ipairs(Connections) do
         pcall(function()
@@ -951,6 +1049,7 @@ local function Unload()
 
     RestoreAllGunMods()
     RemoveAimHooks()
+    DisableFreeCam()
 
     for player in pairs(EspCache) do
         RemoveEspEntry(player)
@@ -963,111 +1062,349 @@ local function Unload()
     table.clear(WorldCache)
     table.clear(WorldTargets)
 
-    for _, obj in ipairs(MenuDrawings) do
-        SafeRemove(obj)
+    SafeRemove(FovCircle)
+
+    if Window then
+        pcall(function()
+            Window:Destroy()
+        end)
+        Window = nil
     end
-    table.clear(MenuDrawings)
-    table.clear(TabButtons)
-    table.clear(RowElements)
+
+    for i = #BypassHooks, 1, -1 do
+        local rec = BypassHooks[i]
+        if restorefunction then
+            pcall(restorefunction, rec.Target)
+        elseif hookfunction and rec.Original then
+            pcall(hookfunction, rec.Target, rec.Original)
+        end
+    end
+    table.clear(BypassHooks)
+
+    getgenv().FWHub_Unload = nil
 end
 
-local function PointInRect(pt, pos, size)
-    return pt.X >= pos.X and pt.X <= pos.X + size.X and pt.Y >= pos.Y and pt.Y <= pos.Y + size.Y
+getgenv().FWHub_Unload = Unload
+
+-- Stage 3: Fetch WindUI & track created GUIs
+SetLoaderStage("Fetching interface", 3, 4, 0.75)
+
+local trackConns = {}
+local function trackChildAdded(parent)
+    if not parent then return end
+    table.insert(trackConns, parent.ChildAdded:Connect(function(child)
+        ProtectGuiTree(child)
+    end))
+end
+trackChildAdded(CoreGui)
+if HuiRoot and HuiRoot ~= CoreGui then
+    trackChildAdded(HuiRoot)
 end
 
-local function ApplySliderMouse(mouseX, sliderInfo)
-    local trackX = GetSliderBounds(sliderInfo.RowIndex)
-    local alpha = math.clamp((mouseX - trackX) / SliderTrackWidth, 0, 1)
-    local item = sliderInfo.Item
-    State[item.Key] = math.floor(item.Min + (item.Max - item.Min) * alpha + 0.5)
-    UpdateMenuLayout()
+local okUI, WindUI = pcall(function()
+    local uiSrc = game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua")
+    uiSrc = uiSrc:gsub("rbxassetid://12187365364", "rbxasset://fonts/families/GothamSSm.json")
+    uiSrc = uiSrc:gsub("rbxassetid://%d+", "")
+    uiSrc = uiSrc:gsub("http://www%.roblox%.com/asset/%?id=%d+", "")
+    return loadstring(uiSrc)()
+end)
+
+if not okUI or not WindUI then
+    for _, c in ipairs(trackConns) do pcall(function() c:Disconnect() end) end
+    CloseLoader()
+    Unload()
+    return
 end
 
+-- Stage 4: Bind interface & close loader
+SetLoaderStage("Binding modules", 4, 4, 1)
+CloseLoader()
+
+Window = WindUI:CreateWindow({
+    Title = "FW Hub",
+    Icon = "crosshair",
+    Author = "FW",
+    Folder = "FWHub",
+    Size = UDim2.fromOffset(540, 420),
+    Transparent = false,
+    Theme = "Dark",
+    ToggleKey = Enum.KeyCode.Home,
+})
+
+task.defer(function()
+    task.wait(0.5)
+    for _, c in ipairs(trackConns) do
+        pcall(function() c:Disconnect() end)
+    end
+    table.clear(trackConns)
+end)
+
+pcall(function()
+    Window:SetToggleKey(Enum.KeyCode.Home)
+end)
+
+local AimTab = Window:Tab({ Title = "Aim", Icon = "crosshair" })
+local EspTab = Window:Tab({ Title = "ESP", Icon = "eye" })
+local WorldTab = Window:Tab({ Title = "World", Icon = "globe" })
+local MiscTab = Window:Tab({ Title = "Misc", Icon = "compass" })
+local SettingsTab = Window:Tab({ Title = "Settings", Icon = "settings" })
+
+-- Aim Tab
+SilentAimToggle = AimTab:Toggle({
+    Title = "Silent Aim",
+    Desc = "Hooks Cast.Fire to redirect shots toward targets inside FOV.",
+    Value = State.SilentAim,
+    Callback = function(value)
+        State.SilentAim = value
+        if value then
+            InstallCastHooks()
+            if not AimStatus.Installed then
+                State.SilentAim = false
+                pcall(function()
+                    SilentAimToggle:Set(false)
+                end)
+                WindUI:Notify({
+                    Title = "Silent Aim",
+                    Content = AimStatus.Error or "Hook installation failed",
+                    Duration = 3,
+                })
+            end
+        else
+            RemoveAimHooks()
+        end
+    end,
+})
+
+AimTab:Toggle({
+    Title = "Visible Check",
+    Value = State.AimVisCheck,
+    Callback = function(value) State.AimVisCheck = value end,
+})
+
+AimTab:Toggle({
+    Title = "Team Check",
+    Value = State.AimTeamCheck,
+    Callback = function(value) State.AimTeamCheck = value end,
+})
+
+AimTab:Toggle({
+    Title = "Show FOV Circle",
+    Value = State.ShowFov,
+    Callback = function(value) State.ShowFov = value end,
+})
+
+AimTab:Toggle({
+    Title = "Target Head",
+    Desc = "Off = UpperTorso / Torso",
+    Value = State.AimHead,
+    Callback = function(value) State.AimHead = value end,
+})
+
+AimTab:Toggle({
+    Title = "Aim Prediction",
+    Desc = "Linear intercept for zero-drag projectiles.",
+    Value = State.AimPrediction,
+    Callback = function(value) State.AimPrediction = value end,
+})
+
+AimTab:Slider({
+    Title = "FOV Radius",
+    Step = 1,
+    Value = {
+        Min = 30,
+        Max = 500,
+        Default = State.FovRadius,
+    },
+    Callback = function(value) State.FovRadius = value end,
+})
+
+AimTab:Divider()
+
+AimTab:Toggle({
+    Title = "No Spread",
+    Value = State.NoSpread,
+    Callback = function(value)
+        State.NoSpread = value
+        ApplyGunMods()
+    end,
+})
+
+AimTab:Toggle({
+    Title = "No Recoil",
+    Value = State.NoRecoil,
+    Callback = function(value)
+        State.NoRecoil = value
+        ApplyGunMods()
+    end,
+})
+
+AimStatusParagraph = AimTab:Paragraph({
+    Title = "Hook Status",
+    Desc = "Off",
+})
+
+-- ESP Tab
+EspTab:Toggle({
+    Title = "ESP Enabled",
+    Value = State.ESP,
+    Callback = function(value) State.ESP = value end,
+})
+
+EspTab:Toggle({
+    Title = "2D Boxes",
+    Value = State.Boxes,
+    Callback = function(value) State.Boxes = value end,
+})
+
+EspTab:Toggle({
+    Title = "Player Names",
+    Value = State.Names,
+    Callback = function(value) State.Names = value end,
+})
+
+EspTab:Toggle({
+    Title = "Distance",
+    Value = State.Distance,
+    Callback = function(value) State.Distance = value end,
+})
+
+EspTab:Toggle({
+    Title = "Health Bar",
+    Value = State.HealthBar,
+    Callback = function(value) State.HealthBar = value end,
+})
+
+EspTab:Toggle({
+    Title = "Team Check",
+    Value = State.TeamCheck,
+    Callback = function(value) State.TeamCheck = value end,
+})
+
+-- World Tab
+WorldTab:Toggle({
+    Title = "World ESP",
+    Value = State.WorldESP,
+    Callback = function(value) State.WorldESP = value end,
+})
+
+WorldTab:Toggle({
+    Title = "FPV / Drones",
+    Value = State.WorldFPV,
+    Callback = function(value) State.WorldFPV = value end,
+})
+
+WorldTab:Toggle({
+    Title = "Shahed / Missiles",
+    Value = State.WorldShahed,
+    Callback = function(value) State.WorldShahed = value end,
+})
+
+WorldTab:Toggle({
+    Title = "Vehicles",
+    Value = State.WorldVehicles,
+    Callback = function(value) State.WorldVehicles = value end,
+})
+
+WorldTab:Toggle({
+    Title = "World Distance",
+    Value = State.WorldDistance,
+    Callback = function(value) State.WorldDistance = value end,
+})
+
+-- Misc Tab
+FreeCamToggle = MiscTab:Toggle({
+    Title = "FreeCam",
+    Desc = "WASD move, E/Space up, Q/Ctrl down, Shift fast, Alt slow.",
+    Value = State.FreeCam,
+    Callback = function(value)
+        SetFreeCam(value)
+    end,
+})
+
+MiscTab:Keybind({
+    Title = "FreeCam Keybind",
+    Desc = "Click to bind any key to toggle FreeCam.",
+    Value = State.FreeCamKey,
+    Callback = function(key)
+        State.FreeCamKey = key
+        SetFreeCam(not State.FreeCam)
+    end,
+})
+
+MiscTab:Slider({
+    Title = "FreeCam Speed",
+    Step = 1,
+    Value = {
+        Min = 10,
+        Max = 300,
+        Default = State.FreeCamSpeed,
+    },
+    Callback = function(value) State.FreeCamSpeed = value end,
+})
+
+MiscTab:Divider()
+
+MiscTab:Toggle({
+    Title = "No Jump Delay",
+    Desc = "Removes jump cooldown so holding Space jumps immediately on landing.",
+    Value = State.NoJumpDelay,
+    Callback = function(value) State.NoJumpDelay = value end,
+})
+
+-- Settings Tab
+SettingsTab:Paragraph({
+    Title = "Keybinds",
+    Desc = "HOME — Toggle Menu | DEL — Unload Script",
+})
+
+SettingsTab:Button({
+    Title = "Unload Script",
+    Desc = "Restores gun mods, unhooks Cast.Fire, and removes all drawings.",
+    Icon = "trash-2",
+    Callback = function()
+        Unload()
+    end,
+})
+
+pcall(function() Window:SelectTab(1) end)
+pcall(function() Window:Open() end)
+
+-- Runtime Connections
 table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if Unloaded then
+    if Unloaded or gameProcessed then
         return
     end
     if input.KeyCode == Enum.KeyCode.Delete then
         Unload()
-        return
-    end
-    if input.KeyCode == Enum.KeyCode.Home and not gameProcessed then
-        MenuOpen = not MenuOpen
-        if not MenuOpen then
-            Dragging = false
-            DraggingSlider = nil
-        end
-        UpdateMenuLayout()
-        return
-    end
-    if MenuOpen and input.UserInputType == Enum.UserInputType.MouseButton1 then
-        local mouse = UserInputService:GetMouseLocation()
-    if MenuOpen then
-        local status = AimStatus.Error and "error" or (AimStatus.Installed and "installed" or "off")
-        FooterText.Text = "[HOME] Menu [DEL] Unload | Aim: " .. status
-    end
-        if PointInRect(mouse, MenuPos, Vector2.new(MenuWidth, HeaderHeight)) then
-            Dragging = true
-            DragOffset = mouse - MenuPos
-            return
-        end
-        local tabY = MenuPos.Y + HeaderHeight
-        for i, tb in ipairs(TabButtons) do
-            local tx = MenuPos.X + ((i - 1) * TabWidth)
-            if PointInRect(mouse, Vector2.new(tx, tabY), Vector2.new(TabWidth, TabHeight)) then
-                ActiveTab = tb.Name
-                DraggingSlider = nil
-                UpdateMenuLayout()
-                return
-            end
-        end
-        local items = TabItems[ActiveTab] or {}
-        local startY = MenuPos.Y + HeaderHeight + TabHeight + 8
-        for i, item in ipairs(items) do
-            local y = startY + ((i - 1) * RowHeight)
-            if item.Type == "Toggle" then
-                if PointInRect(mouse, Vector2.new(MenuPos.X + 8, y), Vector2.new(MenuWidth - 16, RowHeight)) then
-                    State[item.Key] = not State[item.Key]
-                    if item.Key == "SilentAim" then
-                        if State.SilentAim then
-                            InstallCastHooks()
-                            if not AimStatus.Installed then State.SilentAim = false end
-                        else
-                            RemoveAimHooks()
-                        end
-                    end
-                    if item.Key == "NoSpread" or item.Key == "NoRecoil" then
-                        ApplyGunMods()
-                    end
-                    UpdateMenuLayout()
-                    return
-                end
-            elseif item.Type == "Slider" then
-                local trackX, trackY = GetSliderBounds(i)
-                if PointInRect(mouse, Vector2.new(trackX - 8, trackY - 8), Vector2.new(SliderTrackWidth + 16, SliderTrackHeight + 16)) then
-                    DraggingSlider = { RowIndex = i, Item = item }
-                    ApplySliderMouse(mouse.X, DraggingSlider)
-                    return
-                end
-            end
-        end
-    end
-
-
-end))
-
-table.insert(Connections, UserInputService.InputEnded:Connect(function(input)
-    if Unloaded then
-        return
-    end
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then
-        Dragging = false
-        DraggingSlider = nil
     end
 end))
 
 table.insert(Connections, Players.PlayerRemoving:Connect(function(player)
     RemoveEspEntry(player)
+end))
+
+table.insert(Connections, RunService.Heartbeat:Connect(function()
+    if Unloaded or not State.NoJumpDelay or State.FreeCam then
+        return
+    end
+    if UserInputService:GetFocusedTextBox() or not UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+        return
+    end
+    local char = ResolveCharacter(LocalPlayer)
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 or hum.Sit or hum.SeatPart then
+        return
+    end
+    if not hum:GetStateEnabled(Enum.HumanoidStateType.Jumping) then
+        hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+    end
+    local st = hum:GetState()
+    if hum.FloorMaterial ~= Enum.Material.Air
+        and st ~= Enum.HumanoidStateType.Jumping
+        and st ~= Enum.HumanoidStateType.Freefall
+    then
+        hum:ChangeState(Enum.HumanoidStateType.Jumping)
+    end
 end))
 
 table.insert(Connections, RunService.RenderStepped:Connect(function()
@@ -1076,20 +1413,8 @@ table.insert(Connections, RunService.RenderStepped:Connect(function()
     end
 
     local mouse = UserInputService:GetMouseLocation()
-    if MenuOpen then
-        local status = AimStatus.Error and "error" or (AimStatus.Installed and "installed" or "off")
-        FooterText.Text = "[HOME] Menu [DEL] Unload | Aim: " .. status
-    end
-    if MenuOpen then
-        if Dragging then
-            MenuPos = mouse - DragOffset
-            UpdateMenuLayout()
-        elseif DraggingSlider then
-            ApplySliderMouse(mouse.X, DraggingSlider)
-        end
-    end
-
     local camera = workspace.CurrentCamera
+
     if State.SilentAim and State.ShowFov and camera then
         FovCircle.Position = mouse
         FovCircle.Radius = State.FovRadius
@@ -1240,6 +1565,3 @@ table.insert(Connections, RunService.RenderStepped:Connect(function()
         end
     end
 end))
-
--- Install only when explicitly enabled from the existing menu.
-UpdateMenuLayout()
