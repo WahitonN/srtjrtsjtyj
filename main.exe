@@ -1,223 +1,18 @@
+-- FW Hub: ordinary text UI, no external UI dependencies or asset IDs.
+-- HOME: show/hide; DEL: unload. No undetectability guarantee.
+
 if getgenv().FWHub_Unload then
     pcall(getgenv().FWHub_Unload)
 end
+
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
-local TweenService = game:GetService("TweenService")
-local CoreGui = game:GetService("CoreGui")
-local ContentProvider = game:GetService("ContentProvider")
-local LogService = game:GetService("LogService")
-local ScriptContext = game:GetService("ScriptContext")
 
 local LocalPlayer = Players.LocalPlayer
-local HuiRoot = gethui and gethui() or nil
-local ProtectedGuis = {}
-
-local function IsProtectedInstance(inst)
-    if typeof(inst) ~= "Instance" then
-        return false
-    end
-    if inst.Name == "WindUI" then
-        return true
-    end
-    if HuiRoot and HuiRoot ~= CoreGui and (inst == HuiRoot or inst:IsDescendantOf(HuiRoot)) then
-        return true
-    end
-    for gui in pairs(ProtectedGuis) do
-        if inst == gui or inst:IsDescendantOf(gui) then
-            return true
-        end
-    end
-    return false
-end
-
--- Animated Loader UI (matches reference style)
-local LoaderGui, LoaderCard, LoaderStroke, LoaderTitle, LoaderStage, LoaderStep, LoaderBarBg, LoaderBarFill, LoaderScale
-pcall(function()
-    local parent = HuiRoot or CoreGui
-    LoaderGui = Instance.new("ScreenGui")
-    local okGuid, guid = pcall(function() return game:GetService("HttpService"):GenerateGUID(false) end)
-    LoaderGui.Name = (okGuid and guid) or "RobloxLoadingGui"
-    LoaderGui.IgnoreGuiInset = true
-    LoaderGui.ResetOnSpawn = false
-    LoaderGui.DisplayOrder = 999999
-    LoaderGui.Parent = parent
-    ProtectedGuis[LoaderGui] = true
-
-    LoaderCard = Instance.new("Frame")
-    LoaderCard.AnchorPoint = Vector2.new(0.5, 0.5)
-    LoaderCard.Position = UDim2.fromScale(0.5, 0.5)
-    LoaderCard.Size = UDim2.fromOffset(310, 96)
-    LoaderCard.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
-    LoaderCard.BackgroundTransparency = 1
-    LoaderCard.BorderSizePixel = 0
-    LoaderCard.Parent = LoaderGui
-
-    LoaderScale = Instance.new("UIScale")
-    LoaderScale.Scale = 0.96
-    LoaderScale.Parent = LoaderCard
-
-    local grad = Instance.new("UIGradient")
-    grad.Rotation = 90
-    grad.Color = ColorSequence.new(Color3.fromRGB(22, 22, 28), Color3.fromRGB(13, 13, 17))
-    grad.Parent = LoaderCard
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 10)
-    corner.Parent = LoaderCard
-
-    LoaderStroke = Instance.new("UIStroke")
-    LoaderStroke.Color = Color3.fromRGB(48, 48, 58)
-    LoaderStroke.Thickness = 1
-    LoaderStroke.Transparency = 1
-    LoaderStroke.Parent = LoaderCard
-
-    LoaderTitle = Instance.new("TextLabel")
-    LoaderTitle.BackgroundTransparency = 1
-    LoaderTitle.Position = UDim2.fromOffset(18, 16)
-    LoaderTitle.Size = UDim2.new(1, -80, 0, 20)
-    LoaderTitle.Font = Enum.Font.GothamBold
-    LoaderTitle.Text = "FW Hub"
-    LoaderTitle.TextColor3 = Color3.fromRGB(244, 244, 246)
-    LoaderTitle.TextTransparency = 1
-    LoaderTitle.TextSize = 15
-    LoaderTitle.TextXAlignment = Enum.TextXAlignment.Left
-    LoaderTitle.Parent = LoaderCard
-
-    LoaderStep = Instance.new("TextLabel")
-    LoaderStep.BackgroundTransparency = 1
-    LoaderStep.Position = UDim2.fromOffset(18, 17)
-    LoaderStep.Size = UDim2.new(1, -36, 0, 18)
-    LoaderStep.Font = Enum.Font.Code
-    LoaderStep.Text = "0/4"
-    LoaderStep.TextColor3 = Color3.fromRGB(125, 125, 140)
-    LoaderStep.TextTransparency = 1
-    LoaderStep.TextSize = 12
-    LoaderStep.TextXAlignment = Enum.TextXAlignment.Right
-    LoaderStep.Parent = LoaderCard
-
-    LoaderStage = Instance.new("TextLabel")
-    LoaderStage.BackgroundTransparency = 1
-    LoaderStage.Position = UDim2.fromOffset(18, 42)
-    LoaderStage.Size = UDim2.new(1, -36, 0, 16)
-    LoaderStage.Font = Enum.Font.Gotham
-    LoaderStage.Text = "Starting"
-    LoaderStage.TextColor3 = Color3.fromRGB(155, 155, 170)
-    LoaderStage.TextTransparency = 1
-    LoaderStage.TextSize = 12
-    LoaderStage.TextXAlignment = Enum.TextXAlignment.Left
-    LoaderStage.Parent = LoaderCard
-
-    LoaderBarBg = Instance.new("Frame")
-    LoaderBarBg.AnchorPoint = Vector2.new(0, 1)
-    LoaderBarBg.Position = UDim2.new(0, 18, 1, -18)
-    LoaderBarBg.Size = UDim2.new(1, -36, 0, 4)
-    LoaderBarBg.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
-    LoaderBarBg.BackgroundTransparency = 1
-    LoaderBarBg.BorderSizePixel = 0
-    LoaderBarBg.ClipsDescendants = true
-    LoaderBarBg.Parent = LoaderCard
-
-    local barBgCorner = Instance.new("UICorner")
-    barBgCorner.CornerRadius = UDim.new(1, 0)
-    barBgCorner.Parent = LoaderBarBg
-
-    LoaderBarFill = Instance.new("Frame")
-    LoaderBarFill.Size = UDim2.fromScale(0, 1)
-    LoaderBarFill.BackgroundColor3 = Color3.fromRGB(235, 235, 240)
-    LoaderBarFill.BackgroundTransparency = 1
-    LoaderBarFill.BorderSizePixel = 0
-    LoaderBarFill.Parent = LoaderBarBg
-
-    local barFillCorner = Instance.new("UICorner")
-    barFillCorner.CornerRadius = UDim.new(1, 0)
-    barFillCorner.Parent = LoaderBarFill
-
-    local ti = TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-    TweenService:Create(LoaderCard, ti, { BackgroundTransparency = 0 }):Play()
-    TweenService:Create(LoaderStroke, ti, { Transparency = 0 }):Play()
-    TweenService:Create(LoaderTitle, ti, { TextTransparency = 0 }):Play()
-    TweenService:Create(LoaderStep, ti, { TextTransparency = 0 }):Play()
-    TweenService:Create(LoaderStage, ti, { TextTransparency = 0 }):Play()
-    TweenService:Create(LoaderBarBg, ti, { BackgroundTransparency = 0 }):Play()
-    TweenService:Create(LoaderBarFill, ti, { BackgroundTransparency = 0 }):Play()
-    TweenService:Create(LoaderScale, ti, { Scale = 1 }):Play()
-end)
-
-local function SetLoaderStage(text, step, total, pct)
-    pcall(function()
-        if LoaderStage then LoaderStage.Text = text end
-        if LoaderStep then LoaderStep.Text = tostring(step) .. "/" .. tostring(total) end
-        if LoaderBarFill then
-            TweenService:Create(LoaderBarFill, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-                Size = UDim2.fromScale(math.clamp(pct, 0, 1), 1),
-            }):Play()
-        end
-    end)
-    task.wait(0.15)
-end
-
-local function CloseLoader()
-    pcall(function()
-        local ti = TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-        if LoaderCard then TweenService:Create(LoaderCard, ti, { BackgroundTransparency = 1 }):Play() end
-        if LoaderStroke then TweenService:Create(LoaderStroke, ti, { Transparency = 1 }):Play() end
-        if LoaderTitle then TweenService:Create(LoaderTitle, ti, { TextTransparency = 1 }):Play() end
-        if LoaderStep then TweenService:Create(LoaderStep, ti, { TextTransparency = 1 }):Play() end
-        if LoaderStage then TweenService:Create(LoaderStage, ti, { TextTransparency = 1 }):Play() end
-        if LoaderBarBg then TweenService:Create(LoaderBarBg, ti, { BackgroundTransparency = 1 }):Play() end
-        if LoaderBarFill then TweenService:Create(LoaderBarFill, ti, { BackgroundTransparency = 1 }):Play() end
-        if LoaderScale then TweenService:Create(LoaderScale, ti, { Scale = 0.96 }):Play() end
-    end)
-    task.wait(0.33)
-    pcall(function()
-        if LoaderGui then LoaderGui:Destroy() end
-    end)
-end
-
--- Stage 1: Zero-hook Anti-Cheat Bypass (leaves PreloadAsync, GetFocusedTextBox, MessageOut, Error 100% native)
-SetLoaderStage("Preparing clean environment", 1, 4, 0.25)
-
-local BypassHooks = {}
-
-local function SanitizeGuiObject(obj)
-    if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
-        local img = obj.Image
-        if type(img) == "string" and (img:find("rbxassetid://", 1, true) or img:find("http://", 1, true) or img:find("https://", 1, true)) then
-            obj.Image = ""
-        end
-    elseif obj:IsA("TextBox") then
-        obj.TextEditable = false
-        obj.ClearTextOnFocus = false
-        obj.Visible = false
-        pcall(function()
-            obj:ReleaseFocus()
-        end)
-    end
-end
-
-local function ProtectGuiTree(root)
-    if typeof(root) ~= "Instance" then
-        return
-    end
-    ProtectedGuis[root] = true
-    SanitizeGuiObject(root)
-    for _, desc in ipairs(root:GetDescendants()) do
-        SanitizeGuiObject(desc)
-    end
-    table.insert(Connections, root.DescendantAdded:Connect(function(desc)
-        if not Unloaded then
-            SanitizeGuiObject(desc)
-        end
-    end))
-end
-
-SetLoaderStage("Initializing modules", 2, 4, 0.5)
-
 local Unloaded = false
 
 local State = {
@@ -229,7 +24,6 @@ local State = {
     TeamCheck = true,
 
     SilentAim = false,
-    AimPrediction = false,
     AimVisCheck = true,
     AimTeamCheck = true,
     ShowFov = true,
@@ -240,7 +34,6 @@ local State = {
 
     WorldESP = false,
     WorldFPV = true,
-    WorldShahed = true,
     WorldVehicles = false,
     WorldDistance = true,
 
@@ -467,13 +260,131 @@ local function SetFreeCam(enabled)
     end
 end
 
-local function NewDrawing(kind, props)
-    local obj = Drawing.new(kind)
-    for k, v in pairs(props) do
-        obj[k] = v
-    end
-    return obj
+-- All overlay primitives share a Roblox GUI layer below the settings window.
+local METERS_PER_STUD = 0.28
+local EspGui = Instance.new("ScreenGui")
+EspGui.Name = "FWOverlay"
+EspGui.ResetOnSpawn = false
+EspGui.IgnoreGuiInset = true
+EspGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+EspGui.DisplayOrder = 99999
+EspGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local function FormatDistance(studs)
+    return tostring(math.floor(studs * METERS_PER_STUD + 0.5)) .. " m"
 end
+
+-- Preserve the existing overlay property interface; no executor Drawing layer.
+local function NewDrawing(kind, props)
+    local properties = table.clone(props)
+    local object = Instance.new(kind == "Text" and "TextLabel" or "Frame")
+    object.Name = kind
+    object.BorderSizePixel = 0
+    object.BackgroundTransparency = 1
+    object.Active = false
+    object.Visible = false
+    local stroke = nil
+    local removed = false
+    if kind == "Square" or kind == "Circle" then
+        stroke = Instance.new("UIStroke")
+        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        stroke.Parent = object
+        if kind == "Circle" then
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(1, 0)
+            corner.Parent = object
+            object.AnchorPoint = Vector2.new(0.5, 0.5)
+        end
+    elseif kind == "Text" then
+        object.Size = UDim2.fromOffset(0, 0)
+        object.AutomaticSize = Enum.AutomaticSize.XY
+        object.Font = Enum.Font.Arial
+        object.TextXAlignment = Enum.TextXAlignment.Left
+        object.TextYAlignment = Enum.TextYAlignment.Top
+    elseif kind == "Line" then
+        object.AnchorPoint = Vector2.new(0.5, 0.5)
+    else
+        object:Destroy()
+        error("Unsupported overlay primitive: " .. tostring(kind))
+    end
+
+    local function sync(key)
+        if removed then return end
+        local opacity = math.clamp(properties.Transparency or 1, 0, 1)
+        local color = properties.Color or Color3.new(1, 1, 1)
+        if not key or key == "ZIndex" then object.ZIndex = math.max(1, properties.ZIndex or 1) end
+        if not key or key == "Visible" then object.Visible = properties.Visible == true end
+        if kind == "Text" then
+            if not key or key == "Text" then object.Text = properties.Text or "" end
+            if not key or key == "Size" then object.TextSize = properties.Size or 13 end
+            if not key or key == "Color" then object.TextColor3 = color end
+            if not key or key == "Transparency" or key == "Outline" then
+                object.TextTransparency = 1 - opacity
+                object.TextStrokeTransparency = properties.Outline and (1 - opacity) or 1
+            end
+            if not key or key == "OutlineColor" then
+                object.TextStrokeColor3 = properties.OutlineColor or Color3.new(0, 0, 0)
+            end
+            if not key or key == "Center" then
+                object.AnchorPoint = Vector2.new(properties.Center and 0.5 or 0, 0)
+            end
+        else
+            if not key or key == "Color" then
+                object.BackgroundColor3 = color
+                if stroke then stroke.Color = color end
+            end
+            if not key or key == "Transparency" or key == "Filled" then
+                object.BackgroundTransparency = (kind == "Line" or properties.Filled) and (1 - opacity) or 1
+                if stroke then
+                    stroke.Enabled = properties.Filled ~= true
+                    stroke.Transparency = 1 - opacity
+                end
+            end
+            if stroke and (not key or key == "Thickness") then stroke.Thickness = properties.Thickness or 1 end
+        end
+        if kind == "Line" then
+            if not key or key == "From" or key == "To" or key == "Thickness" or key == "Visible" then
+                local from = properties.From or Vector2.zero
+                local to = properties.To or from
+                local delta = to - from
+                local center = (from + to) * 0.5
+                object.Size = UDim2.fromOffset(delta.Magnitude, properties.Thickness or 1)
+                object.Position = UDim2.fromOffset(center.X, center.Y)
+                object.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+                object.Visible = properties.Visible == true and delta.Magnitude > 0
+            end
+        else
+            if not key or key == "Position" then
+                local position = properties.Position or Vector2.zero
+                object.Position = UDim2.fromOffset(position.X, position.Y)
+            end
+            if kind == "Circle" and (not key or key == "Radius") then
+                local diameter = (properties.Radius or 0) * 2
+                object.Size = UDim2.fromOffset(diameter, diameter)
+            elseif kind == "Square" and (not key or key == "Size") then
+                local size = properties.Size or Vector2.zero
+                object.Size = UDim2.fromOffset(size.X, size.Y)
+            end
+        end
+    end
+    sync(nil)
+    object.Parent = EspGui
+    return setmetatable({
+        Remove = function()
+            if removed then return end
+            removed = true
+            object:Destroy()
+        end,
+    }, {
+        __index = function(_, key) return properties[key] end,
+        __newindex = function(_, key, value)
+            if properties[key] == value then return end
+            properties[key] = value
+            sync(key)
+        end,
+    })
+end
+
 
 local function SafeRemove(obj)
     if obj then
@@ -486,7 +397,6 @@ end
 local FovCircle = NewDrawing("Circle", {
     Filled = false,
     Thickness = 1,
-    NumSides = 64,
     Color = Color3.fromRGB(95, 175, 255),
     Transparency = 0.85,
     Radius = State.FovRadius,
@@ -494,121 +404,154 @@ local FovCircle = NewDrawing("Circle", {
     Visible = false,
 })
 
+-- Compact rangefinder cards, all within the overlay layer below the menu.
+local function EspElement(class, parent, properties)
+    local object = Instance.new(class)
+    for key, value in pairs(properties) do object[key] = value end
+    object.Parent = parent
+    return object
+end
+
+local function EspText(parent, size, color)
+    return EspElement("TextLabel", parent, {
+        Size = UDim2.fromOffset(0, 0), AutomaticSize = Enum.AutomaticSize.XY,
+        BackgroundTransparency = 1, Font = Enum.Font.Arial, TextSize = size,
+        TextColor3 = color, Text = "", TextStrokeTransparency = 0,
+        TextStrokeColor3 = Color3.new(0, 0, 0), ZIndex = 5,
+    })
+end
+
+local function EspBadge(parent, position, anchor)
+    local badge = EspElement("Frame", parent, {
+        Size = UDim2.fromOffset(0, 0), AutomaticSize = Enum.AutomaticSize.XY,
+        Position = position, AnchorPoint = anchor,
+        BackgroundColor3 = Color3.fromRGB(20, 23, 23),
+        BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 4,
+    })
+    EspElement("UICorner", badge, { CornerRadius = UDim.new(0, 0) })
+    EspElement("UIPadding", badge, {
+        PaddingLeft = UDim.new(0, 0), PaddingRight = UDim.new(0, 0),
+        PaddingTop = UDim.new(0, 0), PaddingBottom = UDim.new(0, 0),
+    })
+    return badge
+end
+
 local function CreateEspEntry()
-    return {
-        BoxOutline = NewDrawing("Square", {
-            Filled = false,
-            Thickness = 3,
-            Color = Color3.fromRGB(0, 0, 0),
-            Transparency = 0.85,
-            ZIndex = 1,
-            Visible = false,
-        }),
-        Box = NewDrawing("Square", {
-            Filled = false,
-            Thickness = 1,
-            Color = Color3.fromRGB(255, 85, 85),
-            Transparency = 1,
-            ZIndex = 2,
-            Visible = false,
-        }),
-        Name = NewDrawing("Text", {
-            Size = 13,
-            Font = 2,
-            Center = true,
-            Color = Color3.fromRGB(245, 245, 245),
-            Outline = true,
-            OutlineColor = Color3.fromRGB(0, 0, 0),
-            ZIndex = 3,
-            Visible = false,
-        }),
-        Dist = NewDrawing("Text", {
-            Size = 12,
-            Font = 2,
-            Center = true,
-            Color = Color3.fromRGB(200, 210, 225),
-            Outline = true,
-            OutlineColor = Color3.fromRGB(0, 0, 0),
-            ZIndex = 3,
-            Visible = false,
-        }),
-        HealthBg = NewDrawing("Line", {
-            Thickness = 3,
-            Color = Color3.fromRGB(0, 0, 0),
-            Transparency = 0.85,
-            ZIndex = 2,
-            Visible = false,
-        }),
-        HealthBar = NewDrawing("Line", {
-            Thickness = 1.5,
-            Color = Color3.fromRGB(80, 235, 120),
-            Transparency = 1,
-            ZIndex = 3,
-            Visible = false,
-        }),
-    }
+    local root = EspElement("Frame", EspGui, {
+        Name = "PlayerCard", Size = UDim2.fromOffset(0, 0),
+        BackgroundTransparency = 1, Visible = false, ZIndex = 1,
+    })
+    local corners = {}
+    for index = 1, 8 do
+        local corner = EspElement("Frame", root, {
+            BackgroundColor3 = Color3.fromRGB(225, 225, 225),
+            BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 3,
+        })
+        EspElement("UIStroke", corner, {
+            Color = Color3.fromRGB(13, 16, 15), Thickness = 1, Transparency = 0.25,
+        })
+        corners[index] = corner
+    end
+    local nameBadge = EspBadge(root, UDim2.new(0.5, 0, 0, -8), Vector2.new(0.5, 1))
+    local name = EspText(nameBadge, 12, Color3.fromRGB(234, 237, 228))
+    local rangeBadge = EspBadge(root, UDim2.new(0.5, 0, 1, 14), Vector2.new(0.5, 0))
+    local range = EspText(rangeBadge, 11, Color3.fromRGB(183, 199, 186))
+    local health = EspElement("Frame", root, {
+        Position = UDim2.fromOffset(-6, 0), Size = UDim2.new(0, 3, 1, 0),
+        BackgroundColor3 = Color3.fromRGB(28, 33, 30), BorderSizePixel = 0, ZIndex = 2,
+    })
+    local fill = EspElement("Frame", health, {
+        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(146, 184, 145),
+        BorderSizePixel = 0, ZIndex = 3,
+    })
+    return { Root = root, Corners = corners, NameBadge = nameBadge, Name = name,
+        RangeBadge = rangeBadge, Range = range, Health = health, Fill = fill }
 end
 
 local function HideEspEntry(entry)
-    entry.BoxOutline.Visible = false
-    entry.Box.Visible = false
-    entry.Name.Visible = false
-    entry.Dist.Visible = false
-    entry.HealthBg.Visible = false
-    entry.HealthBar.Visible = false
+    entry.Root.Visible = false
 end
 
 local function RemoveEspEntry(player)
     local entry = EspCache[player]
-    if entry then
-        SafeRemove(entry.BoxOutline)
-        SafeRemove(entry.Box)
-        SafeRemove(entry.Name)
-        SafeRemove(entry.Dist)
-        SafeRemove(entry.HealthBg)
-        SafeRemove(entry.HealthBar)
-        EspCache[player] = nil
+    if not entry then return end
+    entry.Root:Destroy()
+    EspCache[player] = nil
+end
+
+local function RenderPlayerEntry(entry, player, humanoid, x, y, width, height, distance)
+    entry.Root.Position = UDim2.fromOffset(x, y)
+    entry.Root.Size = UDim2.fromOffset(width, height)
+    local horizontal = width
+    local vertical = height
+    local placements = {
+        {0, 0, horizontal, 1}, {0, 0, 1, vertical},
+        {width - horizontal, 0, horizontal, 1}, {width - 1, 0, 1, vertical},
+        {0, height - 1, horizontal, 1}, {0, height - vertical, 1, vertical},
+        {width - horizontal, height - 1, horizontal, 1}, {width - 1, height - vertical, 1, vertical},
+    }
+    for index, values in ipairs(placements) do
+        local corner = entry.Corners[index]
+        corner.Position = UDim2.fromOffset(values[1], values[2])
+        corner.Size = UDim2.fromOffset(values[3], values[4])
+        corner.Visible = State.Boxes
     end
+    entry.NameBadge.Visible = State.Names
+    if State.Names then entry.Name.Text = player.Name end
+    entry.RangeBadge.Visible = State.Distance
+    entry.RangeBadge.Position = UDim2.new(0.5, 0, 1, 4)
+    if State.Distance then entry.Range.Text = FormatDistance(distance) end
+    entry.Health.Visible = State.HealthBar
+    if State.HealthBar then
+        local ratio = math.clamp(humanoid.Health / math.max(humanoid.MaxHealth, 1), 0, 1)
+        entry.Fill.AnchorPoint = Vector2.new(0, 1)
+        entry.Fill.Position = UDim2.fromScale(0, 1)
+        entry.Fill.Size = UDim2.fromScale(1, ratio)
+        entry.Fill.BackgroundColor3 = ratio < 0.3 and Color3.fromRGB(213, 133, 105)
+            or Color3.fromRGB(146, 184, 145)
+    end
+    entry.Root.Visible = State.Boxes or State.Names or State.Distance or State.HealthBar
 end
 
 local function CreateWorldEntry()
-    return {
-        Label = NewDrawing("Text", {
-            Size = 13,
-            Font = 2,
-            Center = true,
-            Color = Color3.fromRGB(255, 195, 70),
-            Outline = true,
-            OutlineColor = Color3.fromRGB(0, 0, 0),
-            ZIndex = 4,
-            Visible = false,
-        }),
-        Dist = NewDrawing("Text", {
-            Size = 12,
-            Font = 2,
-            Center = true,
-            Color = Color3.fromRGB(215, 220, 230),
-            Outline = true,
-            OutlineColor = Color3.fromRGB(0, 0, 0),
-            ZIndex = 4,
-            Visible = false,
-        }),
-    }
+    local root = EspElement("Frame", EspGui, {
+        Name = "WorldCard", Size = UDim2.fromOffset(0, 0),
+        BackgroundTransparency = 1, Visible = false,
+    })
+    local marker = EspElement("Frame", root, {
+        Size = UDim2.fromOffset(3, 3), AnchorPoint = Vector2.new(0.5, 0.5),
+        Rotation = 0, BackgroundColor3 = Color3.fromRGB(194, 179, 137),
+        BorderSizePixel = 0, ZIndex = 4,
+    })
+    EspElement("UIStroke", marker, { Color = Color3.fromRGB(18, 21, 20), Thickness = 1 })
+    local badge = EspBadge(root, UDim2.fromOffset(12, -9), Vector2.zero)
+    EspElement("UIListLayout", badge, { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder })
+    local label = EspText(badge, 12, Color3.fromRGB(225, 225, 211))
+    label.LayoutOrder = 1
+    local distance = EspText(badge, 11, Color3.fromRGB(155, 169, 158))
+    distance.LayoutOrder = 2
+    return { Root = root, Marker = marker, Label = label, Dist = distance }
 end
 
 local function HideWorldEntry(entry)
-    entry.Label.Visible = false
-    entry.Dist.Visible = false
+    entry.Root.Visible = false
 end
 
-local function RemoveWorldEntry(inst)
-    local entry = WorldCache[inst]
-    if entry then
-        SafeRemove(entry.Label)
-        SafeRemove(entry.Dist)
-        WorldCache[inst] = nil
-    end
+local function RemoveWorldEntry(instance)
+    local entry = WorldCache[instance]
+    if not entry then return end
+    entry.Root:Destroy()
+    WorldCache[instance] = nil
 end
+
+local function RenderWorldEntry(entry, info, screen, distance)
+    entry.Root.Position = UDim2.fromOffset(screen.X, screen.Y)
+    entry.Label.Text = "[" .. info.Category .. "] " .. info.Label
+    entry.Dist.Visible = State.WorldDistance
+    if State.WorldDistance then entry.Dist.Text = FormatDistance(distance) end
+    entry.Root.Visible = true
+end
+
 
 local function IsTeammate(player, useFlag)
     if not useFlag then
@@ -873,13 +816,10 @@ local function RedirectShot(frame, speed, behaviour)
     local distance = type(behaviour.MaxDistance) == "number" and behaviour.MaxDistance or 3000
     local part, character = SelectAimPart(camera, frame.Position, distance)
     if not part or not character or not part.Parent then return nil end
-    local aimPoint = part.Position
-    local acceleration = behaviour.Acceleration
-    local linear = acceleration == nil
-        or (typeof(acceleration) == "Vector2" and acceleration.Magnitude == 0)
-    if State.AimPrediction and linear and (behaviour.AirDrag or 0) == 0 then
-        aimPoint = Intercept(frame.Position, part, speed) or aimPoint
-    end
+    -- Prediction is part of aiming, with no runtime enable/disable flag.
+    -- This is a linear, constant-speed approximation of the custom Cast model.
+    local aimPoint = Intercept(frame.Position, part, speed)
+    if not aimPoint then return nil end
     if (aimPoint - frame.Position).Magnitude < 0.001 then return nil end
     if (aimPoint - frame.Position).Magnitude > distance then return nil end
     return CFrame.lookAt(frame.Position, aimPoint)
@@ -960,7 +900,6 @@ local function InstallCastHooks()
 end
 
 local FpvKeywords = { "fpv", "mavic", "lancet", "drone", "uav", "quad", "strike" }
-local ShahedKeywords = { "shahed", "geran", "missile", "nuke", "b52", "rocket", "artillery", "mortar", "shell", "bomber" }
 
 local function MatchesAny(nameLower, list)
     for _, kw in ipairs(list) do
@@ -1006,8 +945,7 @@ local function ScanWorldTargets()
             local lower = obj.Name:lower()
             if State.WorldFPV and MatchesAny(lower, FpvKeywords) then
                 AddIfMatch(obj, "FPV", Color3.fromRGB(255, 200, 75))
-            elseif State.WorldShahed and MatchesAny(lower, ShahedKeywords) then
-                AddIfMatch(obj, "SHAHED", Color3.fromRGB(255, 85, 85))
+
             end
         end
     end
@@ -1016,9 +954,7 @@ local function ScanWorldTargets()
     if dronesFolder then
         for _, obj in ipairs(dronesFolder:GetChildren()) do
             local lower = obj.Name:lower()
-            if State.WorldShahed and MatchesAny(lower, ShahedKeywords) then
-                AddIfMatch(obj, "SHAHED", Color3.fromRGB(255, 85, 85))
-            elseif State.WorldFPV then
+            if State.WorldFPV and MatchesAny(lower, FpvKeywords) then
                 AddIfMatch(obj, "FPV", Color3.fromRGB(255, 200, 75))
             end
         end
@@ -1063,6 +999,7 @@ local function Unload()
     table.clear(WorldTargets)
 
     SafeRemove(FovCircle)
+    EspGui:Destroy()
 
     if Window then
         pcall(function()
@@ -1071,83 +1008,378 @@ local function Unload()
         Window = nil
     end
 
-    for i = #BypassHooks, 1, -1 do
-        local rec = BypassHooks[i]
-        if restorefunction then
-            pcall(restorefunction, rec.Target)
-        elseif hookfunction and rec.Original then
-            pcall(hookfunction, rec.Target, rec.Original)
-        end
-    end
-    table.clear(BypassHooks)
+
 
     getgenv().FWHub_Unload = nil
 end
 
 getgenv().FWHub_Unload = Unload
 
--- Stage 3: Fetch WindUI & track created GUIs
-SetLoaderStage("Fetching interface", 3, 4, 0.75)
+-- Ordinary Roblox UI. No external libraries, images, sounds or asset IDs.
+local PlainUI = {}
+local UiRoot = Instance.new("ScreenGui")
+UiRoot.Name = "FWSettings"
+UiRoot.ResetOnSpawn = false
+UiRoot.IgnoreGuiInset = false
+UiRoot.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+UiRoot.DisplayOrder = 100000
 
-local trackConns = {}
-local function trackChildAdded(parent)
-    if not parent then return end
-    table.insert(trackConns, parent.ChildAdded:Connect(function(child)
-        ProtectGuiTree(child)
-    end))
-end
-trackChildAdded(CoreGui)
-if HuiRoot and HuiRoot ~= CoreGui then
-    trackChildAdded(HuiRoot)
-end
+local Accent = Color3.fromRGB(190, 195, 175)
+local Surface = Color3.fromRGB(61, 61, 61)
+local Hover = Color3.fromRGB(75, 75, 75)
+local ActivePointer = nil
+local UiTweenService = game:GetService("TweenService")
+local UiTweens = {}
+local UiVisibilityVersion = 0
+local UiVisible = true
 
-local okUI, WindUI = pcall(function()
-    local uiSrc = game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua")
-    uiSrc = uiSrc:gsub("rbxassetid://12187365364", "rbxasset://fonts/families/GothamSSm.json")
-    uiSrc = uiSrc:gsub("rbxassetid://%d+", "")
-    uiSrc = uiSrc:gsub("http://www%.roblox%.com/asset/%?id=%d+", "")
-    return loadstring(uiSrc)()
-end)
-
-if not okUI or not WindUI then
-    for _, c in ipairs(trackConns) do pcall(function() c:Disconnect() end) end
-    CloseLoader()
-    Unload()
-    return
+local function UiAnimate(object, properties, _duration)
+    for key, value in pairs(properties) do object[key] = value end
 end
 
--- Stage 4: Bind interface & close loader
-SetLoaderStage("Binding modules", 4, 4, 1)
-CloseLoader()
-
-Window = WindUI:CreateWindow({
-    Title = "FW Hub",
-    Icon = "crosshair",
-    Author = "FW",
-    Folder = "FWHub",
-    Size = UDim2.fromOffset(540, 420),
-    Transparent = false,
-    Theme = "Dark",
-    ToggleKey = Enum.KeyCode.Home,
-})
-
-task.defer(function()
-    task.wait(0.5)
-    for _, c in ipairs(trackConns) do
-        pcall(function() c:Disconnect() end)
+local function UiCancelPointer()
+    if ActivePointer and ActivePointer.Page then
+        ActivePointer.Page.ScrollingEnabled = true
     end
-    table.clear(trackConns)
+    ActivePointer = nil
+end
+
+local function UiNew(class, parent, properties)
+    local object = Instance.new(class)
+    for key, value in pairs(properties) do object[key] = value end
+    object.Parent = parent
+    return object
+end
+
+local function UiConnect(signal, callback)
+    local connection = signal:Connect(callback)
+    table.insert(Connections, connection)
+    return connection
+end
+
+local panel = UiNew("Frame", UiRoot, {
+    Name = "Settings", AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -24, 1, -48),
+    BackgroundColor3 = Color3.fromRGB(48, 48, 48), BorderSizePixel = 0,
+})
+UiNew("UISizeConstraint", panel, { MaxSize = Vector2.new(560, 460) })
+UiNew("UICorner", panel, { CornerRadius = UDim.new(0, 0) })
+UiNew("UIStroke", panel, { Color = Color3.fromRGB(66, 68, 68), Thickness = 1 })
+local panelScale = UiNew("UIScale", panel, { Scale = 1 })
+
+local function UiSetVisible(visible)
+    UiCancelPointer()
+    UiVisible = visible
+    UiRoot.Enabled = visible
+end
+
+local function UiText(class, parent, text, size, position)
+    local object = UiNew(class, parent, {
+        Text = text, Size = size, Position = position,
+        Font = Enum.Font.Arial, TextSize = 14,
+        TextColor3 = Color3.fromRGB(222, 224, 222),
+        BackgroundColor3 = Surface, BorderSizePixel = 0,
+    })
+    UiNew("UICorner", object, { CornerRadius = UDim.new(0, 0) })
+    if class == "TextButton" then
+        object.AutoButtonColor = false
+        UiConnect(object.MouseEnter, function()
+            if object:GetAttribute("UiSelected") then return end
+            UiAnimate(object, { BackgroundColor3 = Hover }, 0.1)
+        end)
+        UiConnect(object.MouseLeave, function()
+            if object:GetAttribute("UiSelected") then return end
+            UiAnimate(object, { BackgroundColor3 = Surface }, 0.16)
+        end)
+        UiConnect(object.MouseButton1Down, function()
+            if object:GetAttribute("UiSelected") then return end
+            UiAnimate(object, { BackgroundColor3 = Color3.fromRGB(57, 59, 58) }, 0.06)
+        end)
+        UiConnect(object.MouseButton1Up, function()
+            if object:GetAttribute("UiSelected") then return end
+            UiAnimate(object, { BackgroundColor3 = Hover }, 0.1)
+        end)
+    end
+    return object
+end
+
+local title = UiText("TextLabel", panel, "FW Settings", UDim2.new(1, -96, 0, 46), UDim2.fromOffset(18, 0))
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.BackgroundTransparency = 1
+title.TextColor3 = Accent
+title.TextSize = 14
+title.Active = true
+local hide = UiText("TextButton", panel, "Hide", UDim2.fromOffset(60, 26), UDim2.new(1, -76, 0, 10))
+UiConnect(hide.Activated, function()
+    UiSetVisible(false)
+end)
+UiConnect(title.InputBegan, function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        UiCancelPointer()
+        ActivePointer = { Input = input, Start = input.Position, Position = panel.Position }
+    end
+end)
+local tabBar = UiNew("Frame", panel, {
+    Position = UDim2.fromOffset(12, 56), Size = UDim2.new(1, -24, 0, 28),
+    BackgroundTransparency = 1,
+})
+UiNew("UIListLayout", tabBar, { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder })
+UiNew("Frame", panel, {
+    Position = UDim2.fromOffset(12, 88), Size = UDim2.new(1, -24, 0, 1),
+    BackgroundColor3 = Color3.fromRGB(49, 51, 51), BorderSizePixel = 0,
+})
+UiNew("Frame", panel, {
+    Position = UDim2.fromOffset(12, 47), Size = UDim2.new(1, -24, 0, 1),
+    BackgroundColor3 = Color3.fromRGB(49, 51, 51), BorderSizePixel = 0,
+})
+local sectionTitle = UiText("TextLabel", panel, "Aim", UDim2.new(1, -164, 0, 24), UDim2.fromOffset(148, 60))
+sectionTitle.BackgroundTransparency = 1
+sectionTitle.TextXAlignment = Enum.TextXAlignment.Left
+sectionTitle.Visible = false
+local status = UiText("TextLabel", panel, "HOME  show / hide     DEL  unload", UDim2.new(1, -32, 0, 28), UDim2.new(0, 16, 1, -33))
+status.BackgroundTransparency = 1
+status.TextWrapped = true
+status.TextColor3 = Color3.fromRGB(139, 145, 141)
+status.TextSize = 12
+status.TextXAlignment = Enum.TextXAlignment.Left
+local tabs = {}
+local keybinds = {}
+local pendingKey = nil
+local windowApi = {}
+
+local function UiInvoke(callback, ...)
+    if not callback then return end
+    local ok, err = pcall(callback, ...)
+    if not ok then status.Text = "Error: " .. tostring(err) end
+end
+
+function windowApi:SelectTab(index)
+    UiCancelPointer()
+    for number, tab in ipairs(tabs) do
+        tab.Page.Visible = number == index
+        tab.Button:SetAttribute("UiSelected", number == index)
+        UiAnimate(tab.Button, {
+            BackgroundColor3 = number == index and Color3.fromRGB(53, 57, 53) or Surface,
+            TextColor3 = number == index and Color3.fromRGB(235, 239, 230) or Color3.fromRGB(160, 165, 161),
+        }, 0.12)
+        tab.Marker.Visible = false
+        if number == index then
+            sectionTitle.Text = tab.Title
+            tab.Page.Position = UDim2.fromOffset(16, 100)
+            UiAnimate(tab.Page, { Position = UDim2.fromOffset(16, 100) }, 0.16)
+        end
+    end
+end
+function windowApi:Open()
+    panelScale.Scale = 1
+    UiSetVisible(true)
+end
+function windowApi:Destroy()
+    UiCancelPointer()
+    UiVisibilityVersion += 1
+    for _, tween in pairs(UiTweens) do tween:Cancel() end
+    table.clear(UiTweens)
+    UiRoot:Destroy()
+end
+
+function windowApi:Tab(config)
+    local page = UiNew("ScrollingFrame", panel, {
+        Name = config.Title, Position = UDim2.fromOffset(16, 100),
+        Size = UDim2.new(1, -32, 1, -142), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        TopImage = "", MidImage = "", BottomImage = "",
+    })
+    UiNew("UIListLayout", page, { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder })
+    UiNew("UIPadding", page, { PaddingBottom = UDim.new(0, 6), PaddingTop = UDim.new(0, 2) })
+    local button = UiText("TextButton", tabBar, config.Title, UDim2.new(0.2, -4, 1, 0), UDim2.new())
+    button.TextXAlignment = Enum.TextXAlignment.Center
+    local index = #tabs + 1
+    button.LayoutOrder = index
+    local marker = UiNew("Frame", button, {
+        Position = UDim2.fromOffset(0, 7), Size = UDim2.fromOffset(2, 20),
+        BackgroundColor3 = Accent, BorderSizePixel = 0, Visible = false,
+    })
+    table.insert(tabs, { Page = page, Button = button, Marker = marker, Title = config.Title })
+    UiConnect(button.Activated, function() self:SelectTab(index) end)
+    local api = {}
+    local order = 0
+    local function row(class, text, height)
+        order += 1
+        local object = UiText(class, page, text, UDim2.new(1, -6, 0, height or 30), UDim2.new())
+        object.LayoutOrder = order
+        return object
+    end
+    function api:Toggle(options)
+        local enabled = options.Value == true
+        local control = row("TextButton", "")
+        control.TextXAlignment = Enum.TextXAlignment.Left
+        local switch = UiNew("Frame", control, {
+            Size = UDim2.fromOffset(14, 14), Position = UDim2.new(1, -28, 0.5, -7),
+            BackgroundColor3 = Hover, BorderSizePixel = 0,
+        })
+        UiNew("UICorner", switch, { CornerRadius = UDim.new(0, 0) })
+        local knob = UiNew("Frame", switch, {
+            Size = UDim2.fromOffset(8, 8), Position = UDim2.fromOffset(3, 3),
+            BackgroundColor3 = Color3.fromRGB(240, 244, 250), BorderSizePixel = 0,
+        })
+        UiNew("UICorner", knob, { CornerRadius = UDim.new(0, 0) })
+        local result = {}
+        function result:Set(value)
+            enabled = value == true
+            control.Text = "   " .. options.Title
+            UiAnimate(switch, { BackgroundColor3 = enabled and Color3.fromRGB(101, 116, 100) or Color3.fromRGB(62, 65, 64) }, 0.12)
+            UiAnimate(knob, { BackgroundTransparency = enabled and 0 or 1 }, 0.12)
+        end
+        result:Set(enabled)
+        UiConnect(control.Activated, function()
+            result:Set(not enabled)
+            UiInvoke(options.Callback, enabled)
+        end)
+        return result
+    end
+    function api:Paragraph(options)
+        local label = row("TextLabel", options.Title .. ": " .. (options.Desc or ""), 44)
+        label.TextWrapped = true
+        return { SetDesc = function(_, text) label.Text = options.Title .. ": " .. tostring(text) end }
+    end
+    function api:Divider()
+        local line = row("TextLabel", "", 1)
+        line.BackgroundColor3 = Color3.fromRGB(49, 51, 51)
+    end
+    function api:Button(options)
+        local control = row("TextButton", options.Title)
+        UiConnect(control.Activated, function() UiInvoke(options.Callback) end)
+    end
+    function api:Keybind(options)
+        local control = row("TextButton", "")
+        local entry = { Key = options.Value, Options = options, Button = control }
+        function entry:Refresh() self.Button.Text = options.Title .. ": " .. self.Key end
+        entry:Refresh()
+        table.insert(keybinds, entry)
+        UiConnect(control.Activated, function()
+            if pendingKey then pendingKey:Refresh() end
+            pendingKey = entry
+            control.Text = "Press a key (Esc to cancel)"
+        end)
+    end
+    -- Mouse/touch slider. Uses Frames and text only.
+    function api:Slider(options)
+        local low, high = options.Value.Min, options.Value.Max
+        local value = options.Value.Default
+        local step = math.max(options.Step or 1, 0.001)
+        local label = row("TextLabel", "", 70)
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.TextYAlignment = Enum.TextYAlignment.Top
+        label.Text = "\n   " .. options.Title
+        local number = UiText("TextLabel", label, "", UDim2.fromOffset(68, 28), UDim2.new(1, -80, 0, 4))
+        number.BackgroundTransparency = 1
+        number.TextColor3 = Accent
+        local track = UiText("TextButton", label, "", UDim2.new(1, -32, 0, 24), UDim2.fromOffset(16, 39))
+        track.BackgroundTransparency = 1
+        track.AutoButtonColor = false
+        local rail = UiNew("Frame", track, {
+            Size = UDim2.new(1, 0, 0, 5), Position = UDim2.fromOffset(0, 9),
+            BackgroundColor3 = Color3.fromRGB(66, 70, 68), BorderSizePixel = 0,
+        })
+        UiNew("UICorner", rail, { CornerRadius = UDim.new(0, 0) })
+        local fill = UiNew("Frame", rail, { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Accent, BorderSizePixel = 0 })
+        UiNew("UICorner", fill, { CornerRadius = UDim.new(0, 0) })
+        local handle = UiNew("Frame", rail, {
+            Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0, 0.5), BackgroundColor3 = Color3.fromRGB(234, 241, 255), BorderSizePixel = 0,
+        })
+        UiNew("UICorner", handle, { CornerRadius = UDim.new(0, 0) })
+        local function set(nextValue, notify)
+            local nextRounded = math.clamp(low + math.floor((nextValue - low) / step + 0.5) * step, low, high)
+            local changed = nextRounded ~= value
+            value = nextRounded
+            local alpha = high > low and (value - low) / (high - low) or 0
+            fill.Size = UDim2.fromScale(alpha, 1)
+            handle.Position = UDim2.fromScale(alpha, 0.5)
+            number.Text = tostring(math.floor(value * 1000 + 0.5) / 1000)
+            if notify and changed then UiInvoke(options.Callback, value) end
+        end
+        set(value, false)
+        local function apply(position)
+            local inset = GuiService:GetGuiInset()
+            local width = track.AbsoluteSize.X
+            if width <= 0 then return end
+            local alpha = math.clamp((position.X - inset.X - track.AbsolutePosition.X) / width, 0, 1)
+            set(low + alpha * (high - low), true)
+        end
+        UiConnect(track.InputBegan, function(input)
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            UiCancelPointer()
+            page.ScrollingEnabled = false
+            ActivePointer = { Input = input, Page = page, Apply = apply }
+            apply(input.Position)
+        end)
+    end
+    return api
+end
+
+function PlainUI:CreateWindow(_config) return windowApi end
+function PlainUI:Notify(config) status.Text = config.Title .. ": " .. config.Content end
+
+UiConnect(UserInputService.InputBegan, function(input, processed)
+    if Unloaded or input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    if pendingKey then
+        local entry = pendingKey
+        if input.KeyCode ~= Enum.KeyCode.Escape then
+            if input.KeyCode == Enum.KeyCode.Home or input.KeyCode == Enum.KeyCode.Delete then
+                status.Text = "HOME and DEL are reserved"
+                return
+            end
+            entry.Key = input.KeyCode.Name
+            UiInvoke(entry.Options.OnChanged, entry.Key)
+        end
+        entry:Refresh()
+        pendingKey = nil
+        return
+    end
+    if processed or UserInputService:GetFocusedTextBox() then return end
+    if input.KeyCode == Enum.KeyCode.Home then
+        UiSetVisible(not UiVisible)
+        return
+    end
+    for _, entry in ipairs(keybinds) do
+        if input.KeyCode.Name == entry.Key then UiInvoke(entry.Options.Callback, entry.Key) end
+    end
 end)
 
-pcall(function()
-    Window:SetToggleKey(Enum.KeyCode.Home)
+UiConnect(UserInputService.InputChanged, function(input)
+    local active = ActivePointer
+    if not active or not UiRoot.Enabled then return end
+    local mouse = active.Input.UserInputType == Enum.UserInputType.MouseButton1
+    if (mouse and input.UserInputType ~= Enum.UserInputType.MouseMovement) or (not mouse and input ~= active.Input) then return end
+    if active.Apply then
+        active.Apply(input.Position)
+    else
+        local delta = input.Position - active.Start
+        panel.Position = UDim2.new(active.Position.X.Scale, active.Position.X.Offset + delta.X,
+            active.Position.Y.Scale, active.Position.Y.Offset + delta.Y)
+    end
 end)
+UiConnect(UserInputService.InputEnded, function(input)
+    local active = ActivePointer
+    if active and (input == active.Input or (active.Input.UserInputType == Enum.UserInputType.MouseButton1
+        and input.UserInputType == Enum.UserInputType.MouseButton1)) then
+        UiCancelPointer()
+    end
+end)
+UiConnect(UserInputService.WindowFocusReleased, UiCancelPointer)
 
-local AimTab = Window:Tab({ Title = "Aim", Icon = "crosshair" })
-local EspTab = Window:Tab({ Title = "ESP", Icon = "eye" })
-local WorldTab = Window:Tab({ Title = "World", Icon = "globe" })
-local MiscTab = Window:Tab({ Title = "Misc", Icon = "compass" })
-local SettingsTab = Window:Tab({ Title = "Settings", Icon = "settings" })
+UiRoot.Parent = LocalPlayer:WaitForChild("PlayerGui")
+Window = PlainUI:CreateWindow({})
+
+
+local AimTab = Window:Tab({ Title = "Aim" })
+local EspTab = Window:Tab({ Title = "ESP" })
+local WorldTab = Window:Tab({ Title = "World" })
+local MiscTab = Window:Tab({ Title = "Misc" })
+local SettingsTab = Window:Tab({ Title = "Settings" })
 
 -- Aim Tab
 SilentAimToggle = AimTab:Toggle({
@@ -1163,7 +1395,7 @@ SilentAimToggle = AimTab:Toggle({
                 pcall(function()
                     SilentAimToggle:Set(false)
                 end)
-                WindUI:Notify({
+                PlainUI:Notify({
                     Title = "Silent Aim",
                     Content = AimStatus.Error or "Hook installation failed",
                     Duration = 3,
@@ -1200,12 +1432,7 @@ AimTab:Toggle({
     Callback = function(value) State.AimHead = value end,
 })
 
-AimTab:Toggle({
-    Title = "Aim Prediction",
-    Desc = "Linear intercept for zero-drag projectiles.",
-    Value = State.AimPrediction,
-    Callback = function(value) State.AimPrediction = value end,
-})
+
 
 AimTab:Slider({
     Title = "FOV Radius",
@@ -1251,7 +1478,7 @@ EspTab:Toggle({
 })
 
 EspTab:Toggle({
-    Title = "2D Boxes",
+    Title = "Corner Frames",
     Value = State.Boxes,
     Callback = function(value) State.Boxes = value end,
 })
@@ -1293,11 +1520,7 @@ WorldTab:Toggle({
     Callback = function(value) State.WorldFPV = value end,
 })
 
-WorldTab:Toggle({
-    Title = "Shahed / Missiles",
-    Value = State.WorldShahed,
-    Callback = function(value) State.WorldShahed = value end,
-})
+
 
 WorldTab:Toggle({
     Title = "Vehicles",
@@ -1325,8 +1548,10 @@ MiscTab:Keybind({
     Title = "FreeCam Keybind",
     Desc = "Click to bind any key to toggle FreeCam.",
     Value = State.FreeCamKey,
-    Callback = function(key)
+    OnChanged = function(key)
         State.FreeCamKey = key
+    end,
+    Callback = function()
         SetFreeCam(not State.FreeCam)
     end,
 })
@@ -1360,7 +1585,6 @@ SettingsTab:Paragraph({
 SettingsTab:Button({
     Title = "Unload Script",
     Desc = "Restores gun mods, unhooks Cast.Fire, and removes all drawings.",
-    Icon = "trash-2",
     Callback = function()
         Unload()
     end,
@@ -1457,52 +1681,8 @@ table.insert(Connections, RunService.RenderStepped:Connect(function()
                         local boxX = screenPos.X - (boxW * 0.5)
                         local boxY = topPos.Y
 
-                        if State.Boxes then
-                            entry.BoxOutline.Size = Vector2.new(boxW, boxH)
-                            entry.BoxOutline.Position = Vector2.new(boxX, boxY)
-                            entry.BoxOutline.Visible = true
-                            entry.Box.Size = Vector2.new(boxW, boxH)
-                            entry.Box.Position = Vector2.new(boxX, boxY)
-                            entry.Box.Visible = true
-                        else
-                            entry.BoxOutline.Visible = false
-                            entry.Box.Visible = false
-                        end
-
-                        if State.Names then
-                            entry.Name.Text = player.Name
-                            entry.Name.Position = Vector2.new(screenPos.X, boxY - 15)
-                            entry.Name.Visible = true
-                        else
-                            entry.Name.Visible = false
-                        end
-
-                        if State.Distance then
-                            local dist = math.floor((camera.CFrame.Position - rootPos).Magnitude)
-                            entry.Dist.Text = tostring(dist) .. " studs"
-                            entry.Dist.Position = Vector2.new(screenPos.X, boxY + boxH + 2)
-                            entry.Dist.Visible = true
-                        else
-                            entry.Dist.Visible = false
-                        end
-
-                        if State.HealthBar then
-                            local maxHp = hum.MaxHealth > 0 and hum.MaxHealth or 100
-                            local ratio = math.clamp(hum.Health / maxHp, 0, 1)
-                            local barX = boxX - 5
-                            local barBot = boxY + boxH
-                            local barTop = barBot - (boxH * ratio)
-                            entry.HealthBg.From = Vector2.new(barX, boxY - 1)
-                            entry.HealthBg.To = Vector2.new(barX, barBot + 1)
-                            entry.HealthBg.Visible = true
-                            entry.HealthBar.From = Vector2.new(barX, barBot)
-                            entry.HealthBar.To = Vector2.new(barX, barTop)
-                            entry.HealthBar.Color = Color3.fromRGB(math.floor(255 * (1 - ratio)), math.floor(235 * ratio), 60)
-                            entry.HealthBar.Visible = true
-                        else
-                            entry.HealthBg.Visible = false
-                            entry.HealthBar.Visible = false
-                        end
+                        local distance = (camera.CFrame.Position - rootPos).Magnitude
+                        RenderPlayerEntry(entry, player, hum, boxX, boxY, boxW, boxH, distance)
                     end
                 end
             end
@@ -1541,19 +1721,8 @@ table.insert(Connections, RunService.RenderStepped:Connect(function()
                 if not onScreen or screenPos.Z <= 0 then
                     HideWorldEntry(entry)
                 else
-                    entry.Label.Text = "[" .. info.Category .. "] " .. info.Label
-                    entry.Label.Color = info.Color
-                    entry.Label.Position = Vector2.new(screenPos.X, screenPos.Y - 8)
-                    entry.Label.Visible = true
-
-                    if State.WorldDistance then
-                        local dist = math.floor((camera.CFrame.Position - pos).Magnitude)
-                        entry.Dist.Text = tostring(dist) .. " studs"
-                        entry.Dist.Position = Vector2.new(screenPos.X, screenPos.Y + 6)
-                        entry.Dist.Visible = true
-                    else
-                        entry.Dist.Visible = false
-                    end
+                    local distance = (camera.CFrame.Position - pos).Magnitude
+                    RenderWorldEntry(entry, info, screenPos, distance)
                 end
             end
         end
